@@ -1,8 +1,10 @@
 ﻿import { NextResponse } from "next/server"
 import { sendFichaCreateWebhook, type FichaCreateWebhookPayload } from "@/lib/webhookService"
+import { accessErrorStatus, requireSession } from "@/lib/server-access"
 
 export async function POST(request: Request) {
   try {
+    await requireSession()
     const payload = (await request.json()) as FichaCreateWebhookPayload
 
     console.log("Enviando webhook de criacao...", payload)
@@ -19,6 +21,6 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Erro no webhook de criacao:", error)
     const message = error instanceof Error ? error.message : "Erro ao enviar os dados para a automacao."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }

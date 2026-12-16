@@ -412,13 +412,14 @@ export default function FichasWorkspace() {
   }, [])
 
   useEffect(() => {
-    const access = getCurrentAccess()
-    if (!access) return
-
-    const defaultConsultor = getDefaultConsultorOption(access.nome)
-
-    setConsultor(access)
-    setCreateValues((current) => ({ ...current, nomeConsultor: current.nomeConsultor || defaultConsultor }))
+    let active = true
+    void getCurrentAccess().then((access) => {
+      if (!active || !access) return
+      const defaultConsultor = getDefaultConsultorOption(access.nome)
+      setConsultor(access)
+      setCreateValues((current) => ({ ...current, nomeConsultor: current.nomeConsultor || defaultConsultor }))
+    }).catch(() => undefined)
+    return () => { active = false }
   }, [])
 
   useEffect(() => {
@@ -1088,9 +1089,9 @@ export default function FichasWorkspace() {
     }
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logout()
     setConsultor(null)
-    logout()
   }
 
   const loadAccessUsers = async () => {

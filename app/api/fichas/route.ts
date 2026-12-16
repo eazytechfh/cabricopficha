@@ -10,10 +10,12 @@ import {
   saveFichaToExcel,
   updateFichaInExcel,
 } from "@/lib/server-fichas"
-import type { ConsultorSession, DuplicateResolution, FichaFormValues } from "@/lib/ficha-types"
+import type { DuplicateResolution, FichaFormValues } from "@/lib/ficha-types"
+import { accessErrorStatus, requireSession } from "@/lib/server-access"
 
 export async function GET(request: Request) {
   try {
+    await requireSession()
     const { searchParams } = new URL(request.url)
     const cpf = searchParams.get("cpf") || ""
     const nome = searchParams.get("nome") || ""
@@ -26,15 +28,18 @@ export async function GET(request: Request) {
     return NextResponse.json({ fichas })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao consultar fichas."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const { data, consultor, resolution } = (await request.json()) as {
+    const consultor = await requireSession()
+    if (consultor.nivelAcesso === "andamento") {
+      return NextResponse.json({ error: "Você não tem permissão para criar fichas." }, { status: 403 })
+    }
+    const { data, resolution } = (await request.json()) as {
       data: FichaFormValues
-      consultor: ConsultorSession
       resolution?: DuplicateResolution
     }
 
@@ -96,6 +101,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ficha, excelSaved, excelError })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao criar ficha."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }

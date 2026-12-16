@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
-import { assertAdminAccess, deleteAccessCode, updateAccessCode } from "@/lib/server-access"
-import type { AccessCodeRecord, ConsultorSession } from "@/lib/ficha-types"
+import { accessErrorStatus, requireAdminSession, deleteAccessCode, updateAccessCode } from "@/lib/server-access"
+import type { AccessCodeRecord } from "@/lib/ficha-types"
 
 function normalizeAccessLevel(value: AccessCodeRecord["nivelAcesso"] | undefined): AccessCodeRecord["nivelAcesso"] {
   if (value === "admin" || value === "andamento") return value
@@ -13,7 +13,6 @@ export async function PATCH(
 ) {
   try {
     const payload = (await request.json()) as {
-      consultor?: ConsultorSession
       input?: {
         nomeResponsavel?: string
         email?: string
@@ -24,7 +23,7 @@ export async function PATCH(
       }
     }
 
-    const currentAdmin = await assertAdminAccess(payload.consultor)
+    const currentAdmin = await requireAdminSession()
     const { id } = await context.params
 
     if (!id) {
@@ -64,7 +63,7 @@ export async function PATCH(
     return NextResponse.json({ user })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao atualizar usuario."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }
 
@@ -73,8 +72,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { consultor } = (await request.json()) as { consultor?: ConsultorSession }
-    await assertAdminAccess(consultor)
+    await requireAdminSession()
 
     const { id } = await context.params
 
@@ -86,6 +84,6 @@ export async function DELETE(
     return NextResponse.json({ success: true })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao remover usuario."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }
