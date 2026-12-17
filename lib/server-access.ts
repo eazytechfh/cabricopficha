@@ -122,6 +122,15 @@ async function fetchProfileById(id: string) {
   )
 
   const payload = await parseJsonResponse<UserProfileApiRecord[]>(response, "Erro ao consultar perfil do usuario.")
+  if (!payload[0]) {
+    console.error("[perfil] Consulta a user_profiles voltou vazia", {
+      status: response.status,
+      id,
+      rows: Array.isArray(payload) ? payload.length : typeof payload,
+      keyType: String(serviceRoleKey || "").startsWith("sb_secret_") ? "sb_secret" : String(serviceRoleKey || "").startsWith("eyJ") ? "jwt" : "outra",
+      supabaseHost: String(supabaseUrl || "").replace(/^https?:\/\//, "").split("/")[0],
+    })
+  }
   return payload[0] ?? null
 }
 
