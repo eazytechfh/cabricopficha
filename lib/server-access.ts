@@ -179,19 +179,35 @@ export async function getAccessByCredentials(email: string, password: string): P
     cache: "no-store",
   })
 
-  if (tokenResponse.status === 400 || tokenResponse.status === 401) return null
+  if (!tokenResponse.ok) {
+    const failure = await tokenResponse.clone().json().catch(() => null) as { error_code?: string; code?: string | number; msg?: string; message?: string; error_description?: string } | null
+    const errorCode = String(failure?.error_code || "")
+    const detail = failure?.msg || failure?.message || failure?.error_description || ""
+    console.error("[login] Supabase recusou o login", { status: tokenResponse.status, errorCode, detail })
 
-  const tokenPayload = await parseJsonResponse<{ user?: AuthUserApiRecord; access_token?: string; refresh_token?: string; expires_in?: number }>(
-    tokenResponse,
-    "E-mail ou senha invalidos."
-  )
+    if (errorCode === "invalid_credentials") return null
+    if (errorCode === "email_not_confirmed") throw new Error("E-mail ainda nao confirmado no Supabase Auth.")
+    // Qualquer outro erro (ex.: chave de API invalida) e problema de configuracao, nao de senha.
+    throw new Error(`Falha ao autenticar no Supabase (${tokenResponse.status}${errorCode ? `, ${errorCode}` : ""}): ${detail || "verifique SUPABASE_SERVICE_ROLE_KEY e NEXT_PUBLIC_SUPABASE_URL."}`)
+  }
+
+  const tokenPayload = (await tokenResponse.json()) as { user?: AuthUserApiRecord; access_token?: string; refresh_token?: string; expires_in?: number }
 
   const authUserId = String(tokenPayload.user?.id ?? "")
   if (!authUserId) return null
 
   const profile = await fetchProfileById(authUserId)
-  if (!profile || !profile.ativo || !tokenPayload.access_token || !tokenPayload.refresh_token) {
-    return null
+  if (!profile) {
+    console.error("[login] Usuario autenticado sem perfil em user_profiles", { authUserId })
+    throw new Error("Usuario sem perfil cadastrado em user_profiles.")
+  }
+  if (!profile.ativo) {
+    console.error("[login] Perfil inativo", { authUserId })
+    throw new Error("Usuario inativo. Fale com o administrador.")
+  }
+  if (!tokenPayload.access_token || !tokenPayload.refresh_token) {
+    console.error("[login] Supabase nao devolveu tokens de sessao", { authUserId })
+    throw new Error("O Supabase nao devolveu tokens de sessao.")
   }
 
   await setSessionCookies(tokenPayload.access_token, tokenPayload.refresh_token, tokenPayload.expires_in || 3600)
