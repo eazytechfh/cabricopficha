@@ -1,3 +1,4 @@
+import { serviceKeyHeaders } from "@/lib/supabase-key"
 import type { ActivityLogRecord } from "@/lib/ficha-types"
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -23,8 +24,7 @@ type ActivityLogApiRecord = {
 
 function headers(extraHeaders?: HeadersInit) {
   return {
-    apikey: serviceRoleKey as string,
-    Authorization: `Bearer ${serviceRoleKey}`,
+    ...serviceKeyHeaders(serviceRoleKey),
     Accept: "application/json",
     ...extraHeaders,
   }

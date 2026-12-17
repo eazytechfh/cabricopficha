@@ -1,3 +1,4 @@
+import { serviceKeyHeaders } from "@/lib/supabase-key"
 import { NextResponse } from 'next/server'
 import { calculatePrazoServico } from '@/lib/prazo-servico'
 import { parsePaymentAmount, parsePaymentEntries, reconcilePaymentValues, validatePaymentEntries } from '@/lib/payment-details'
@@ -85,8 +86,7 @@ export async function POST(request: Request) {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${serviceRoleKey}`,
+        ...serviceKeyHeaders(serviceRoleKey),
         Prefer: 'return=representation',
       },
       body: JSON.stringify(payload),

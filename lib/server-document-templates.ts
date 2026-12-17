@@ -1,3 +1,4 @@
+import { serviceKeyHeaders } from "@/lib/supabase-key"
 import { DEFAULT_DOCUMENT_TEMPLATES, DOCUMENT_TEMPLATE_LABELS, prepareDocumentTemplateContent, type DocumentTemplateKind, type DocumentTemplateRecord } from "@/lib/document-templates"
 import { createActivityLog } from "@/lib/server-activity-logs"
 import type { ConsultorSession } from "@/lib/ficha-types"
@@ -9,8 +10,7 @@ const tableName = "document_templates"
 
 function headers(extraHeaders?: HeadersInit) {
   return {
-    apikey: serviceRoleKey as string,
-    Authorization: `Bearer ${serviceRoleKey}`,
+    ...serviceKeyHeaders(serviceRoleKey),
     Accept: "application/json",
     ...extraHeaders,
   }

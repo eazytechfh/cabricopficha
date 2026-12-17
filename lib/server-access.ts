@@ -1,5 +1,6 @@
 import type { AccessCodeRecord, ConsultorSession } from "@/lib/ficha-types"
 import { cookies } from "next/headers"
+import { serviceKeyHeaders } from "@/lib/supabase-key"
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -60,8 +61,7 @@ function ensureConfig() {
 
 function getHeaders(extraHeaders?: HeadersInit) {
   return {
-    apikey: serviceRoleKey as string,
-    Authorization: `Bearer ${serviceRoleKey}`,
+    ...serviceKeyHeaders(serviceRoleKey),
     Accept: "application/json",
     ...extraHeaders,
   }

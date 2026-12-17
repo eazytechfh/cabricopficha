@@ -1,3 +1,4 @@
+import { serviceKeyHeaders } from "@/lib/supabase-key"
 import { mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -32,8 +33,7 @@ function headers() {
   return {
     "Content-Type": "application/json",
     Accept: "application/json",
-    apikey: serviceRoleKey as string,
-    Authorization: `Bearer ${serviceRoleKey}`,
+    ...serviceKeyHeaders(serviceRoleKey),
   }
 }
 
