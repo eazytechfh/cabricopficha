@@ -53,3 +53,31 @@ test("pontuacao zerada so e negativa com todos os numeros em 0", () => {
   assert.equal(zeradaPontuaveis([[cab, ["Infrações Pontuáveis (últimos 5 anos)", "2", "7"]]]), false)
   assert.equal(zeradaPontuaveis([]), false)
 })
+
+import { extrairDetalhe, type Painel } from "./processos.js"
+test("detalhe: dados do processo, infracoes e andamentos (estrutura real, dados sinteticos)", () => {
+  const paineis: Painel[] = [
+    { titulo: "Dados do condutor:", tabelas: [{ cab: ["NOME", "CPF", "CNH"], linhas: [["FULANO", "12345678901", "10987654321"]] }] },
+    { titulo: "Dados do Processo:", tabelas: [
+      { cab: ["PROCESSO", "DATA DO PROCESSO", "SITUAÇÃO ATUAL", "PRAZO SUSPENSÃO", "TOTAL DE MULTAS", "TOTAL DE PONTOS"], linhas: [["E-16/061/000001/2019", "01/02/2019", "PENALIDADE CUMPRIDA", "3 mês(es)", "2", "21"]] },
+      { cab: ["PRAZO DEFESA (VIA POSTAGEM)", "PRAZO ENTREGA CNH (VIA POSTAGEM)"], linhas: [["xx/xx/xxxx", "05/06/2019"]] },
+    ] },
+    { titulo: "Infrações do Processo:", tabelas: [{ cab: ["AUTO DE INFRAÇÃO", "PLACA", "ÓRGÃO", "DATA", "HORA", "ENQUADRAMENTO", "DESCRIÇÃO", "PONTOS"], linhas: [["C0000001", "ABC1D23", "PMERJ", "10/01/2019", "10:30", "230 INC V", "NAO LICENCIADO", "5"]] }] },
+    { titulo: "ANDAMENTOS:", tabelas: [
+      { cab: [], linhas: [["Evento:", "DEFESA PRÉVIA RECEBIDA"], ["Data:", "04/09/2019"]] },
+      { cab: [], linhas: [["Evento: ", "REGISTRAR AR"], ["Data:", "05/09/2019"], ["Entregue:", "SIM"], ["O endereço utilizado é o cadastrado para CNH do condutor:", "Imagem de AR não disponibilizada"]] },
+      { cab: [], linhas: [["Evento:", "EMISSÃO DE NOTIFICAÇÃO"], ["Número de rastreamento para acompanhamento do site dos CORREIOS (disponibilizado até 90 dias):", "YA123456789BR"]] },
+    ] },
+  ]
+  const d = extrairDetalhe(paineis, ["12345678901"])
+  assert.equal(d.data_processo, "01/02/2019"); assert.equal(d.total_pontos, "21"); assert.equal(d.prazo_suspensao, "3 mês(es)")
+  assert.deepEqual(d.prazos, { prazo_entrega_cnh_via_postagem: "05/06/2019" })
+  assert.deepEqual(d.infracoes?.[0], { numero_auto: "C0000001", placa: "ABC1D23", orgao: "PMERJ", data: "10/01/2019", hora: "10:30", enquadramento: "230 INC V", descricao: "NAO LICENCIADO", pontos: "5" })
+  assert.deepEqual(d.andamentos, [
+    { evento: "DEFESA PRÉVIA RECEBIDA", data: "04/09/2019" },
+    { evento: "REGISTRAR AR", data: "05/09/2019", entregue: "SIM" },
+    { evento: "EMISSÃO DE NOTIFICAÇÃO", rastreamento: "YA123456789BR" },
+  ])
+  const r = classificarResposta({ ...base, tabelas: [{ cabecalhos: ["PROCESSO", "DATA DO PROCESSO", "SITUAÇÃO ATUAL"], linhas: [["E-16/061/000001/2019", "01/02/2019", "PENALIDADE CUMPRIDA"]] }], paineis }, [])
+  assert.equal(r.resultado, "positivo"); assert.equal((r.processos?.[0].andamentos as unknown[]).length, 3)
+})

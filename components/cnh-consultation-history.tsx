@@ -57,6 +57,66 @@ function normalizeInfractions(value: unknown): Infraction[] {
     : []
 }
 
+const processFields: Array<[string, string]> = [
+  ["numero_processo", "Processo"], ["data_processo", "Data do processo"], ["situacao", "Situação atual"],
+  ["prazo_suspensao", "Prazo da suspensão"], ["total_multas", "Total de multas"], ["total_pontos", "Total de pontos"],
+  ["instancia", "Instância"], ["fase", "Fase"], ["data", "Data"],
+]
+const processInfractionFields: Array<[string, string]> = [
+  ["numero_auto", "Auto de infração"], ["placa", "Placa"], ["orgao", "Órgão"], ["data", "Data"], ["hora", "Hora"],
+  ["enquadramento", "Enquadramento"], ["descricao", "Descrição"], ["pontos", "Pontos"],
+]
+const andamentoFields: Array<[string, string]> = [["data", "Data"], ["entregue", "Entregue"], ["rastreamento", "Rastreamento (Correios)"]]
+
+function asRecords(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v)) : []
+}
+
+function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
+  const infracoes = asRecords(processo.infracoes)
+  const andamentos = asRecords(processo.andamentos)
+  const prazos = processo.prazos && typeof processo.prazos === "object" ? Object.entries(processo.prazos as Record<string, unknown>) : []
+  return (
+    <div className="space-y-3 rounded-md border border-slate-200 p-3 text-sm">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {processFields.filter(([key]) => String(processo[key] ?? "").trim()).map(([key, label]) => (
+          <p key={key} className="break-words"><span className="font-medium">{label}:</span> {String(processo[key])}</p>
+        ))}
+        {prazos.map(([key, value]) => (
+          <p key={key} className="break-words"><span className="font-medium">{key.replace(/_/g, " ")}:</span> {String(value ?? "-")}</p>
+        ))}
+      </div>
+      {infracoes.length > 0 ? (
+        <div className="space-y-2">
+          <h5 className="text-xs font-bold uppercase tracking-wide text-[#214674]">Infrações do processo ({infracoes.length})</h5>
+          {infracoes.map((inf, index) => (
+            <div key={`${String(inf.numero_auto || "inf")}-${index}`} className="grid grid-cols-1 gap-x-4 gap-y-1 rounded border border-slate-200 bg-slate-50 p-2 sm:grid-cols-2 lg:grid-cols-4">
+              {processInfractionFields.filter(([key]) => String(inf[key] ?? "").trim()).map(([key, label]) => (
+                <p key={key} className="break-words"><span className="font-medium">{label}:</span> {String(inf[key])}</p>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {andamentos.length > 0 ? (
+        <div className="space-y-2">
+          <h5 className="text-xs font-bold uppercase tracking-wide text-[#214674]">Andamentos ({andamentos.length})</h5>
+          <ol className="space-y-2 border-l-2 border-slate-200 pl-3">
+            {andamentos.map((and, index) => (
+              <li key={index} className="break-words">
+                <p className="font-medium text-slate-900">{String(and.evento ?? "-")}</p>
+                <p className="text-xs text-slate-600">
+                  {andamentoFields.filter(([key]) => String(and[key] ?? "").trim()).map(([key, label]) => `${label}: ${String(and[key])}`).join(" · ")}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function InfractionList({ title, items }: { title: string; items: Infraction[] }) {
   if (items.length === 0) return null
   return (
@@ -163,9 +223,7 @@ export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string 
               </div>
               <p className="text-xs text-slate-500">{formatDateTime(item.created_at)}{item.consultor_id ? ` · Consultor: ${item.consultor_id}` : ""}</p>
               {Array.isArray(item.processos) && item.processos.map((processo, processIndex) => (
-                <div key={processIndex} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-3 text-sm sm:grid-cols-2">
-                  {Object.entries(processo).map(([field, value]) => <p key={field} className="break-words"><span className="font-medium">{field.replace(/_/g, " ")}:</span> {String(value ?? "-")}</p>)}
-                </div>
+                <ProcessDetails key={processIndex} processo={processo} />
               ))}
               {item.resultado === "erro" && item.erro_codigo ? <p className="text-xs text-slate-500">Código: {item.erro_codigo}</p> : null}
             </article>
