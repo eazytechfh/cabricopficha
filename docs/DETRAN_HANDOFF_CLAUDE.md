@@ -18,7 +18,6 @@ Atualizado em 18/12/2026. Este documento registra o estado observado, sem segred
 - Implantação do commit `c04426f`: UUID `jyajaf9ml31hqpr4zt6ow5ft`, terminou com status `finished`. Na última leitura, a aplicação ainda mostrava `running:starting` após a troca de contêiner; consultar novamente até `running:healthy`.
 - Antes dessa implantação, o serviço estava `running:healthy`, `/health` respondeu 200 por HTTPS com certificado válido, chamada sem Bearer respondeu 401 e chamada autenticada incompleta respondeu 400.
 - Variáveis de serviço já configuradas no Coolify: `DETRAN_API_TOKEN`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TWOCAPTCHA_API_KEY`. Os valores não devem ser impressos. Cópias locais necessárias estão na `.env.local` ignorada pelo Git. A chave 2Captcha foi verificada como válida e com saldo positivo (sem registrar saldo/valor).
-- **Diagnóstico temporário:** `DETRAN_DIAGNOSTICO=1` no Coolify. O código atual inclui um campo `diagnostico` no retorno de etapas de processo com erro; ele contém somente cabeçalhos e trechos curtos, com identificadores e dígitos mascarados. Remover o código e a variável depois de calibrar a classificação.
 
 ## Estado em 18/12/2026 (atualizado por Claude)
 
@@ -30,13 +29,21 @@ Commits novos na branch (todos enviados e implantados no Coolify): nova tentativ
 - **Negativo estrutural da pontuação:** tabela oficial "Infrações Pontuáveis" toda em 0 e nenhuma infração listada. Implementado e testado só com dados sintéticos.
 - 12 testes do robô e `tsc` do projeto passam. PR #1 (rascunho) com previews da Vercel verdes.
 
+## Negativos calibrados e produção (18/12/2026)
+
+- **Cassação sem processo:** alerta oficial "PROCESSO INEXISTENTE" → `negativo` (6 de 6 fichas testadas).
+- **Suspensão sem processo:** o portal responde "Ocorreu um erro ao tentar listar processos de suspensão". Ele se repete de forma determinística para a mesma pessoa (3 de 3 reconferidas), enquanto outras pessoas recebem o resultado normal. O robô só classifica como `negativo` se a mensagem se repetir numa 2ª tentativa com token novo (`LISTAGEM_FALHOU` → confirmação); falha única continua `erro`.
+- **Pontuação negativa:** resumo oficial "Infrações Pontuáveis (últimos 5 anos)" com 0 autos e 0 pontos e nenhuma infração pontuável julgada. Infrações não pontuáveis continuam gravadas em `infracoes_5_anos`.
+- Validado em lote com fichas reais (6 do banco + 41350): positivos e negativos corretos para as três etapas. Linhas de teste usam `consultor_id = 'calibracao'` (e a ficha 41350).
+- Diagnóstico temporário **removido** do código e do compose. `DETRAN_DIAGNOSTICO` ainda existe no Coolify (o token da API não tem permissão de apagar), mas é ignorada: remover pelo painel.
+- **Produção:** PR #1 mergeado na `main` (`140396d`); Vercel (`painel.cabricop.com.br`) usa `DETRAN_RPA_URL`/`DETRAN_API_TOKEN` do robô novo; rotas `/api/detran*` exigem sessão (401 sem login). A Contabo segue ativa como reversão (promover o deploy anterior na Vercel).
+
 ## Pendências
 
-1. **Casos negativos reais** (ainda não vistos): ficha sem processo de cassação, sem processo de suspensão e sem infrações. Definir `DETRAN_PROCESSO_SUSPENSAO_NEGATIVO_TEXT` e `DETRAN_PROCESSO_CASSACAO_NEGATIVO_TEXT` no Coolify com a mensagem oficial (a classificação negativa depende delas; sem elas a resposta sem processo continua `erro`).
-2. Remover o diagnóstico temporário (`DETRAN_DIAGNOSTICO=1`, campo `diagnostico` em `types.ts`, `processos.ts`, `pontuacao.ts` e `linksDiag`), rodar build/testes e reimplantar.
-3. Trocar na Vercel `DETRAN_RPA_URL=https://robo-detran.cabricop.com.br` e `DETRAN_API_TOKEN`, publicar o Next.js, monitorar; manter a Contabo até confirmar estabilidade e então desativar.
-4. Limpar do Supabase as linhas de teste da ficha 41350 (inclui 2 linhas de pontuação com `infracoes_5_anos` vazio, geradas durante a depuração) se o usuário confirmar.
-5. Para chamar o robô: `POST /v1/consultas` (Bearer) e `GET /v1/consultas/:job_id`. Redeploy via API do Coolify é `POST /api/v1/deploy?uuid=<app>`.
+1. Testar o botão no CRM logado (fluxo Next.js → robô → histórico). Não foi possível sem login.
+2. Apagar `DETRAN_DIAGNOSTICO` no painel do Coolify; apontar o app do Coolify para `main` depois do merge do PR com as últimas mudanças do robô.
+3. Monitorar as primeiras consultas e, estável, desativar a Contabo.
+4. Limpar linhas de teste do Supabase (`consultor_id = 'calibracao'` e ficha 41350), se desejado.
 
 ## Fontes e contrato
 
