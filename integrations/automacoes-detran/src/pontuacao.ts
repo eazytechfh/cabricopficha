@@ -16,12 +16,11 @@ export type PontuacaoSaida = { etapa: Etapa; dados?: PontuacaoDados }
 
 async function extract(page: Page, path: string): Promise<Record<string, string>[]> {
   await page.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle2", timeout: 30000 })
-  // Sem infracoes a pagina carrega mas nao tem o acordeao: lista vazia (so se a pagina realmente carregou).
   const achou = await page.waitForSelector("#accordion, .panel-group", { timeout: 15000 }).then(() => true, () => false)
   if (!achou) {
-    const ok = await page.evaluate(`(() => { const t = (document.body ? document.body.innerText : "").toLowerCase(); return t.length > 0 && !/erro|captcha|expirou|indispon/.test(t) && !!document.querySelector("table, .panel, .container") })()`)
-    if (!ok) throw new Error("Waiting for selector #accordion failed: pagina sem conteudo reconhecivel")
-    return []
+    // Nunca assumir lista vazia: o resumo pode indicar infracoes. Falha com contexto minimo (digitos mascarados).
+    const ctx = (await page.evaluate(`(() => { const b = document.body; return (document.title + " | " + (b ? b.innerText : "")).replace(/\\s+/g, " ").slice(0, 300) + " | url=" + location.pathname })()`)) as string
+    throw new Error(`sem_acordeao ${ctx}`)
   }
   await page.addScriptTag({ content: "globalThis.__name = function(v){return v};" })
   return page.evaluate(`(() => {
@@ -112,7 +111,7 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
     const etapa: Etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo }
     if (process.env.DETRAN_DIAGNOSTICO === "1") {
       // Temporario: so a mensagem do erro, com digitos mascarados (sem CPF/CNH/datas).
-      const msg = (e instanceof Error ? e.message : String(e)).replace(/\d/g, "#").slice(0, 200)
+      const msg = (e instanceof Error ? e.message : String(e)).replace(/\d/g, "#").slice(0, 450)
       etapa.diagnostico = { form: false, cabecalhos: [], alertas: [], mensagens: [`fase=${fase} erro=${msg}`] }
     }
     return { etapa }
