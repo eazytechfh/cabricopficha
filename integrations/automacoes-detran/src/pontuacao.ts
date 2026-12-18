@@ -16,7 +16,13 @@ export type PontuacaoSaida = { etapa: Etapa; dados?: PontuacaoDados }
 
 async function extract(page: Page, path: string): Promise<Record<string, string>[]> {
   await page.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle2", timeout: 30000 })
-  await page.waitForSelector("#accordion, .panel-group", { timeout: 15000 })
+  // Sem infracoes a pagina carrega mas nao tem o acordeao: lista vazia (so se a pagina realmente carregou).
+  const achou = await page.waitForSelector("#accordion, .panel-group", { timeout: 15000 }).then(() => true, () => false)
+  if (!achou) {
+    const ok = await page.evaluate(`(() => { const t = (document.body ? document.body.innerText : "").toLowerCase(); return t.length > 0 && !/erro|captcha|expirou|indispon/.test(t) && !!document.querySelector("table, .panel, .container") })()`)
+    if (!ok) throw new Error("Waiting for selector #accordion failed: pagina sem conteudo reconhecivel")
+    return []
+  }
   await page.addScriptTag({ content: "globalThis.__name = function(v){return v};" })
   return page.evaluate(`(() => {
     const clean = (v) => (v || "").replace(/\\s+/g, " ").trim()
@@ -76,7 +82,17 @@ export async function consultarPontuacao(browser: Browser, input: ConsultaInput)
     if (marcador && texto.includes(marcador) && julgadas.length === 0) {
       return { dados, etapa: { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } }
     }
-    return { dados, etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" } }
+    const falha: Etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" }
+    if (process.env.DETRAN_DIAGNOSTICO === "1") {
+      const mask = (v: string) => v.replace(/\d/g, "#").replace(/\s+/g, " ").trim().slice(0, 160)
+      falha.diagnostico = {
+        form: false,
+        cabecalhos: tabelas.map((t) => (t[0] ?? []).map(mask)),
+        alertas: [],
+        mensagens: texto.split("\n").filter((l) => /possui|pontu|suspens|cassa|nenhum|infra|consta/i.test(l)).slice(0, 8).map(mask),
+      }
+    }
+    return { dados, etapa: falha }
   } catch (e) {
     const codigo = classify(e)
     const etapa: Etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo }
