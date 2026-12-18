@@ -239,23 +239,7 @@ async function consultarSite(tipo: TipoProcesso, browser: Browser, input: Consul
     const c = classificarResposta(snap, [input.cpf, cpfFormatado, input.cnh, input.data_nascimento, input.data_primeira_cnh, nasc, prim])
     if (c.resultado === "positivo") return { status: "concluida", resultado: "positivo", encontrado: true, processos: c.processos }
     if (c.resultado === "negativo") return { status: "concluida", resultado: "negativo", encontrado: false, processos: [] }
-    const falha = erro(c.erro_codigo ?? "RESPOSTA_NAO_CLASSIFICAVEL")
-    if (process.env.DETRAN_DIAGNOSTICO === "1") {
-      const limparDiagnostico = (value: string) => {
-        let result = value
-        for (const secret of [input.cpf, cpfFormatado, input.cnh, input.data_nascimento, input.data_primeira_cnh, nasc, prim]) {
-          if (secret) result = result.split(secret).join("[omitido]")
-        }
-        return result.replace(/\d/g, "#").slice(0, 160)
-      }
-      falha.diagnostico = {
-        form: snap.formPresente,
-        cabecalhos: snap.tabelas.map((table) => table.cabecalhos.map(limparDiagnostico)),
-        alertas: snap.alertas.map(limparDiagnostico),
-        mensagens: snap.mensagens.map(limparDiagnostico),
-      }
-    }
-    return falha
+    return erro(c.erro_codigo ?? "RESPOSTA_NAO_CLASSIFICAVEL")
   } catch (e) {
     const m = e instanceof Error ? e.message : ""
     if (/timeout/i.test(m)) return erro("TIMEOUT")
@@ -274,16 +258,21 @@ export const adaptadores: Record<TipoProcesso, Adaptador> = {
   cassacao: (b, i) => consultarSite("cassacao", b, i),
 }
 
+/** Uma tentativa com ate 3 tokens (o Detran as vezes recusa o token do 2Captcha). */
+async function comCaptchaRetry(tipo: TipoProcesso, browser: Browser, input: ConsultaInput): Promise<Etapa> {
+  let etapa = await adaptadores[tipo](browser, input)
+  for (let i = 1; i < 3 && etapa.resultado === "erro" && /^CAPTCHA_/.test(etapa.erro_codigo ?? "") && etapa.erro_codigo !== "CAPTCHA_NAO_CONFIGURADO"; i++) {
+    etapa = await adaptadores[tipo](browser, input)
+  }
+  return etapa
+}
+
 export async function consultarProcesso(tipo: TipoProcesso, browser: Browser, input: ConsultaInput): Promise<Etapa> {
   try {
-    // O Detran as vezes recusa o token do 2Captcha; um token novo costuma resolver. Ate 3 tentativas.
-    let etapa = await adaptadores[tipo](browser, input)
-    for (let i = 1; i < 3 && etapa.resultado === "erro" && /^CAPTCHA_/.test(etapa.erro_codigo ?? "") && etapa.erro_codigo !== "CAPTCHA_NAO_CONFIGURADO"; i++) {
-      etapa = await adaptadores[tipo](browser, input)
-    }
+    let etapa = await comCaptchaRetry(tipo, browser, input)
     // "Erro ao listar processos" so e tratado como "sem processo" se repetir com token novo (nunca por falha unica).
     if (etapa.resultado === "erro" && etapa.erro_codigo === "LISTAGEM_FALHOU") {
-      const segunda = await adaptadores[tipo](browser, input)
+      const segunda = await comCaptchaRetry(tipo, browser, input)
       etapa = segunda.erro_codigo === "LISTAGEM_FALHOU" ? { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } : segunda
     }
     return etapa

@@ -67,7 +67,6 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
   const apiKey = process.env.TWOCAPTCHA_API_KEY
   if (!apiKey) return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "CAPTCHA_NAO_CONFIGURADO" } }
   let fase = "CAPTCHA"
-  let linksDiag = ""
   let page: Page | undefined
   try {
     const solver = new (TwoCaptcha as any).Solver(apiKey)
@@ -91,11 +90,6 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
       Array.from(t.querySelectorAll("tr")).map((r) => Array.from(r.querySelectorAll("td, th")).map((c) => c.textContent?.trim() || ""))))) as string[][][]
     const texto = (await page.evaluate(() => document.body.innerText)) as string
     fase = "INFRACOES"
-    if (process.env.DETRAN_DIAGNOSTICO === "1") {
-      // Temporario: caminhos dos links/formularios do resultado (digitos mascarados), para entender a navegacao real.
-      const links = (await page.evaluate(`Array.from(document.querySelectorAll("a[href], form[action]")).map((e) => (e.getAttribute("href") || e.getAttribute("action") || "") + "#" + (e.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 30)).filter((x) => !/^(#|javascript)/.test(x)).slice(0, 20)`)) as string[]
-      linksDiag = " LINKS=" + links.join(" ; ")
-    }
     // Resumo oficial: se informa 0 autos, a lista e vazia (a pagina de detalhe nao teria acordeao).
     const julgadas = quantidade(tabelas, /pontuaveis.*5 anos/) === 0 ? [] : await extract(page, "/busca/pontuaveis/julgadas/5anos")
     const todas = quantidade(tabelas, /todas as infracoes \(ultimos 5 anos\)/) === 0 ? [] : await extract(page, "/busca/5anos")
@@ -115,25 +109,10 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
     if (marcador && texto.includes(marcador) && julgadas.length === 0) {
       return { dados, etapa: { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } }
     }
-    const falha: Etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" }
-    if (process.env.DETRAN_DIAGNOSTICO === "1") {
-      const mask = (v: string) => v.replace(/\d/g, "#").replace(/\s+/g, " ").trim().slice(0, 160)
-      falha.diagnostico = {
-        form: false,
-        cabecalhos: tabelas.map((t) => (t[0] ?? []).map(mask)),
-        alertas: [],
-        mensagens: texto.split("\n").filter((l) => /possui|pontu|suspens|cassa|nenhum|infra|consta/i.test(l)).slice(0, 8).map(mask),
-      }
-    }
-    return { dados, etapa: falha }
+    return { dados, etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" } }
   } catch (e) {
     const codigo = classify(e)
     const etapa: Etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo }
-    if (process.env.DETRAN_DIAGNOSTICO === "1") {
-      // Temporario: so a mensagem do erro, com digitos mascarados (sem CPF/CNH/datas).
-      const msg = ((e instanceof Error ? e.message : String(e)).slice(0, 200) + linksDiag).replace(/\d/g, "#").slice(0, 900)
-      etapa.diagnostico = { form: false, cabecalhos: [], alertas: [], mensagens: [`fase=${fase} erro=${msg}`] }
-    }
     return { etapa }
   } finally {
     await page?.close().catch(() => undefined)
