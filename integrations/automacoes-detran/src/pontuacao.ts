@@ -1,0 +1,87 @@
+import type { Browser, Page } from "puppeteer-core"
+import * as TwoCaptcha from "2captcha"
+import type { ConsultaInput, Etapa } from "./types.js"
+
+// Seletores/URL herdados do robo anterior em producao. Nao foi possivel reconfirmar
+// contra a pagina oficial (conexao recusada em 2026-12-18); revalidar antes do go-live.
+const BASE_URL = "http://multas.detran.rj.gov.br/gaideweb2/consultaPontuacao"
+const SITE_KEY = "6LdbMaYUAAAAAKDuamVtV8-MfAqzU9bbvoZMiJOv"
+
+export type PontuacaoDados = {
+  tabelas: string[][][]
+  infracoes_5_anos: Record<string, string>[]
+  infracoes_pontuaveis_julgadas_5_anos: Record<string, string>[]
+}
+export type PontuacaoSaida = { etapa: Etapa; dados?: PontuacaoDados }
+
+async function extract(page: Page, path: string): Promise<Record<string, string>[]> {
+  await page.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle2", timeout: 30000 })
+  await page.waitForSelector("#accordion, .panel-group", { timeout: 15000 })
+  await page.addScriptTag({ content: "globalThis.__name = function(v){return v};" })
+  return page.evaluate(`(() => {
+    const clean = (v) => (v || "").replace(/\\s+/g, " ").trim()
+    const field = (root, label) => {
+      const w = label.toLocaleLowerCase("pt-BR")
+      const el = Array.from(root.querySelectorAll("label")).find((i) => clean(i.textContent).replace(/:$/, "").toLocaleLowerCase("pt-BR") === w)
+      if (!el || !el.parentElement) return ""
+      return clean(Array.from(el.parentElement.querySelectorAll("span")).map((s) => s.textContent).join(" "))
+    }
+    return Array.from(document.querySelectorAll("#accordion .panel.panel-default")).map((p) => {
+      const dt = field(p, "Data").split(/\\s+/), fr = field(p, "Enquadramento"), pm = fr.match(/Pontos:\\s*(\\d+)/i)
+      return { numero_auto: field(p, "Nº Auto"), data: dt[0] || "", hora: dt[1] || "", orgao: field(p, "Órgão"), placa: field(p, "Placa"),
+        proprietario: field(p, "Proprietário"), responsavel_pontos: field(p, "Resp. Pontos"), situacao: field(p, "Situação"),
+        infracao: field(p, "Infração"), local: field(p, "Local"), enquadramento: fr.replace(/\\s*Pontos:\\s*\\d+/i, "").trim(),
+        pontos: pm ? pm[1] : "", vencimento: field(p, "Vencimento"), valor: field(p, "Valor"),
+        valor_com_desconto: field(p, "Valor com desconto"), processo: field(p, "Processo") }
+    })
+  })()`) as Promise<Record<string, string>[]>
+}
+
+export async function consultarPontuacao(browser: Browser, input: ConsultaInput): Promise<PontuacaoSaida> {
+  const apiKey = process.env.TWOCAPTCHA_API_KEY
+  if (!apiKey) return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "CAPTCHA_NAO_CONFIGURADO" } }
+  try {
+    const solver = new (TwoCaptcha as any).Solver(apiKey)
+    const captcha = await solver.recaptcha(SITE_KEY, BASE_URL)
+    const page = await browser.newPage()
+    await page.goto(BASE_URL, { waitUntil: "networkidle2", timeout: 30000 })
+    await page.type("#cpf", input.cpf)
+    await page.type("#cnh", input.cnh)
+    if (input.eh_pgu) await page.click("#pgu")
+    await page.select("#uf", input.uf)
+    await page.evaluate((token: string) => {
+      const el = document.getElementById("g-recaptcha-response") as HTMLTextAreaElement | null
+      if (el) { el.innerHTML = token; el.value = token }
+    }, captcha.data)
+    await page.click("input.btn-primary[value='Consultar']")
+    await page.waitForSelector("table", { timeout: 25000 })
+
+    const tabelas = (await page.evaluate(() => Array.from(document.querySelectorAll("table")).map((t) =>
+      Array.from(t.querySelectorAll("tr")).map((r) => Array.from(r.querySelectorAll("td, th")).map((c) => c.textContent?.trim() || ""))))) as string[][][]
+    const texto = (await page.evaluate(() => document.body.innerText)) as string
+    const julgadas = await extract(page, "/busca/pontuaveis/julgadas/5anos")
+    const todas = await extract(page, "/busca/5anos")
+    const dados: PontuacaoDados = { tabelas, infracoes_5_anos: todas, infracoes_pontuaveis_julgadas_5_anos: julgadas }
+
+    const pontos = julgadas.reduce((s, i) => s + (parseInt(i.pontos, 10) || 0), 0)
+    if (pontos > 0) {
+      return { dados, etapa: { status: "concluida", resultado: "positivo", encontrado: true, processos: julgadas } }
+    }
+    // Negativo so com mensagem oficial configurada; sem ela, ausencia de dados e erro, nunca negativo.
+    const marcador = (process.env.DETRAN_PONTUACAO_NEGATIVO_TEXT || "").trim()
+    if (marcador && texto.includes(marcador) && julgadas.length === 0) {
+      return { dados, etapa: { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } }
+    }
+    return { dados, etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" } }
+  } catch (e) {
+    return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: classify(e) } }
+  }
+}
+
+function classify(e: unknown): string {
+  const m = e instanceof Error ? e.message : ""
+  if (/timeout/i.test(m)) return "TIMEOUT"
+  if (/captcha/i.test(m)) return "CAPTCHA_FALHOU"
+  if (/net::|ECONN|ENOTFOUND/i.test(m)) return "DETRAN_INDISPONIVEL"
+  return "ERRO_INESPERADO"
+}

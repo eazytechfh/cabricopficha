@@ -364,6 +364,7 @@ export function FichaForm({
   const [cnhNumero, setCnhNumero] = useState("")
   const [telefoneInput, setTelefoneInput] = useState("")
   const [consultandoDetran, setConsultandoDetran] = useState(false)
+  const [andamentoDetran, setAndamentoDetran] = useState("")
   const [pgu, setPgu] = useState(false)
 
   useEffect(() => {
@@ -474,13 +475,16 @@ export function FichaForm({
   async function executarConsultaDetran() {
     const cpf = values.cpfCnpj.replace(/\D/g, "")
     const cnh = cnhNumero.replace(/\D/g, "")
+    const dataNascimento = values.dataNascimento
+    const dataPrimeiraCnh = values.dataPrimeiraCnh
 
-    if (!cpf || !cnh) {
-      toast.error("Preencha o CPF/CNPJ e a CNH antes de consultar o Detran.")
+    if (cpf.length !== 11 || !cnh || !dataNascimento || !dataPrimeiraCnh) {
+      toast.error("Preencha CPF, CNH, data de nascimento e data da primeira habilitação antes de consultar o Detran.")
       return
     }
 
     setConsultandoDetran(true)
+    setAndamentoDetran("Iniciando consultas...")
 
     try {
       const response = await fetch("/api/detran", {
@@ -489,25 +493,47 @@ export function FichaForm({
         body: JSON.stringify({
           cpf,
           cnh,
+          data_nascimento: dataNascimento,
+          data_primeira_cnh: dataPrimeiraCnh,
           uf: values.uf.trim().toUpperCase() || "RJ",
           eh_pgu: pgu ? "S" : "N",
           consultor_id: values.nomeConsultor,
         }),
       })
       const data = (await response.json().catch(() => null)) as
-        | { status?: string; details?: string; message?: string }
+        | { status?: string; details?: string; message?: string; job_id?: string }
         | null
 
-      if (!response.ok || data?.status === "erro") {
+      if (!response.ok || !data?.job_id) {
         throw new Error(data?.details || data?.message || "Não foi possível consultar o Detran.")
       }
 
-      toast.success(data?.message || "Consulta ao Detran concluída com sucesso.")
+      let completed = false
+      for (let attempt = 0; attempt < 90; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+        const progressResponse = await fetch(`/api/detran/jobs/${encodeURIComponent(data.job_id)}`, { cache: "no-store" })
+        const progress = (await progressResponse.json().catch(() => null)) as
+          | { status?: string; details?: string; etapas?: Record<string, { status?: string; resultado?: string }> }
+          | null
+        if (!progressResponse.ok) throw new Error(progress?.details || "Não foi possível acompanhar as consultas.")
+        const labels: Record<string, string> = { pontuacao: "Pontuação", cassacao: "Cassação", suspensao: "Suspensão" }
+        const stages = Object.entries(progress?.etapas || {}).map(([key, value]) => `${labels[key] || key}: ${value.resultado || value.status || "pendente"}`)
+        setAndamentoDetran(stages.join(" · ") || "Consultas em andamento...")
+        if (progress?.status === "concluido" || progress?.status === "erro") {
+          completed = true
+          if (progress.status === "erro") throw new Error(progress.details || "As consultas terminaram com erro.")
+          window.dispatchEvent(new Event("detran-consulta-concluida"))
+          toast.info("Consultas finalizadas. Confira os resultados no histórico.")
+          break
+        }
+      }
+      if (!completed) throw new Error("As consultas ainda estão em andamento. Consulte o histórico mais tarde.")
     } catch (error) {
       const message = error instanceof Error ? error.message : "Não foi possível consultar o Detran."
       toast.error(message)
     } finally {
       setConsultandoDetran(false)
+      setAndamentoDetran("")
     }
   }
 
@@ -1033,7 +1059,7 @@ export function FichaForm({
                 {consultandoDetran ? (
                   <>
                     <Spinner className="w-4 h-4 mr-2" />
-                    Consultando CNH na Contabo...
+                    Consultando Detran...
                   </>
                 ) : (
                   <>
@@ -1042,6 +1068,7 @@ export function FichaForm({
                   </>
                 )}
               </Button>
+              {andamentoDetran ? <p role="status" className="mt-1 text-xs text-slate-600">{andamentoDetran}</p> : null}
               <div className="flex items-center gap-2 mt-2">
                 <Checkbox
                   id="pgu"

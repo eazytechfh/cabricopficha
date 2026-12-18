@@ -12,6 +12,15 @@ type Consultation = {
   infracoes_pontuaveis_julgadas_5_anos: unknown
 }
 
+type ProcessConsultation = {
+  tipo: "cassacao" | "suspensao"
+  resultado: "positivo" | "negativo" | "erro"
+  processos: Array<Record<string, unknown>>
+  erro_codigo: string | null
+  consultor_id: string | null
+  created_at: string | null
+}
+
 type Infraction = Record<string, unknown>
 
 type ResultTable = string[][]
@@ -89,14 +98,23 @@ function Status({ label, active }: { label: string; active: boolean | null }) {
 
 export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string }) {
   const [consultations, setConsultations] = useState<Consultation[]>([])
+  const [processConsultations, setProcessConsultations] = useState<ProcessConsultation[]>([])
   const [loading, setLoading] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState("")
   const normalizedCpf = cpf.replace(/\D/g, "")
   const normalizedCnh = cnh.replace(/\D/g, "")
 
   useEffect(() => {
+    const refresh = () => setRefreshKey((value) => value + 1)
+    window.addEventListener("detran-consulta-concluida", refresh)
+    return () => window.removeEventListener("detran-consulta-concluida", refresh)
+  }, [])
+
+  useEffect(() => {
     if (!normalizedCpf || !normalizedCnh) {
       setConsultations([])
+      setProcessConsultations([])
       setError("")
       return
     }
@@ -107,13 +125,15 @@ export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string 
 
     fetch(`/api/detran?cpf=${encodeURIComponent(normalizedCpf)}&cnh=${encodeURIComponent(normalizedCnh)}`, { signal: controller.signal })
       .then(async (response) => {
-        const payload = await response.json().catch(() => null) as { consultas?: Consultation[]; error?: string } | null
+        const payload = await response.json().catch(() => null) as { consultas?: Consultation[]; processos?: ProcessConsultation[]; error?: string } | null
         if (!response.ok) throw new Error(payload?.error || "Não foi possível carregar o histórico.")
         setConsultations(Array.isArray(payload?.consultas) ? payload.consultas : [])
+        setProcessConsultations(Array.isArray(payload?.processos) ? payload.processos : [])
       })
       .catch((fetchError: unknown) => {
         if (fetchError instanceof DOMException && fetchError.name === "AbortError") return
         setConsultations([])
+        setProcessConsultations([])
         setError(fetchError instanceof Error ? fetchError.message : "Não foi possível carregar o histórico.")
       })
       .finally(() => {
@@ -121,7 +141,7 @@ export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string 
       })
 
     return () => controller.abort()
-  }, [normalizedCpf, normalizedCnh])
+  }, [normalizedCpf, normalizedCnh, refreshKey])
 
   if (!normalizedCpf || !normalizedCnh) return null
 
@@ -130,9 +150,26 @@ export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string 
       <h3 className="bg-[#214674] px-4 py-2 text-center text-sm font-bold uppercase tracking-wide text-white">Histórico de Consultas da CNH</h3>
       {loading ? <p className="px-4 py-5 text-center text-sm text-slate-500">Carregando consultas...</p> : null}
       {!loading && error ? <p role="alert" className="px-4 py-5 text-center text-sm text-red-600">{error}</p> : null}
-      {!loading && !error && consultations.length === 0 ? <p className="px-4 py-5 text-center text-sm text-slate-500">Nenhuma consulta encontrada.</p> : null}
+      {!loading && !error && consultations.length === 0 && processConsultations.length === 0 ? <p className="px-4 py-5 text-center text-sm text-slate-500">Nenhuma consulta encontrada.</p> : null}
       {!loading && !error ? (
         <div className="divide-y divide-slate-300">
+          {processConsultations.map((item, index) => (
+            <article key={`processo-${item.created_at}-${index}`} className="space-y-2 p-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <h4 className="text-sm font-bold text-[#214674]">Processo de {item.tipo === "cassacao" ? "cassação" : "suspensão"}</h4>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${item.resultado === "positivo" ? "bg-amber-100 text-amber-800" : item.resultado === "negativo" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                  {item.resultado === "positivo" ? "Processo encontrado" : item.resultado === "negativo" ? "Processo não encontrado" : "Erro na consulta"}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">{formatDateTime(item.created_at)}{item.consultor_id ? ` · Consultor: ${item.consultor_id}` : ""}</p>
+              {Array.isArray(item.processos) && item.processos.map((processo, processIndex) => (
+                <div key={processIndex} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-3 text-sm sm:grid-cols-2">
+                  {Object.entries(processo).map(([field, value]) => <p key={field} className="break-words"><span className="font-medium">{field.replace(/_/g, " ")}:</span> {String(value ?? "-")}</p>)}
+                </div>
+              ))}
+              {item.resultado === "erro" && item.erro_codigo ? <p className="text-xs text-slate-500">Código: {item.erro_codigo}</p> : null}
+            </article>
+          ))}
           {consultations.map((consultation, consultationIndex) => {
             const tables = normalizeTables(consultation.resultado_tabelas)
             const infractions = normalizeInfractions(consultation.infracoes_5_anos)
