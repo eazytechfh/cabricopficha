@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
+import { ChevronDown } from "lucide-react"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
 type Consultation = {
   resultado_tabelas: unknown
@@ -57,6 +59,19 @@ function normalizeInfractions(value: unknown): Infraction[] {
     : []
 }
 
+/** Bloco que abre ao clicar (fechado por padrao). */
+function Disclosure({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return (
+    <Collapsible className="group/disclosure overflow-hidden rounded-md border border-slate-200">
+      <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 bg-slate-50 px-3 py-2.5 text-left transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#214674]">
+        <span className="text-xs font-bold uppercase tracking-wide text-[#214674]">{title} ({count})</span>
+        <ChevronDown className="size-4 shrink-0 text-slate-500 transition-transform group-data-[state=open]/disclosure:rotate-180" aria-hidden />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-2 border-t border-slate-200 p-3">{children}</CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 const processFields: Array<[string, string]> = [
   ["numero_processo", "Processo"], ["data_processo", "Data do processo"], ["situacao", "Situação atual"],
   ["prazo_suspensao", "Prazo da suspensão"], ["total_multas", "Total de multas"], ["total_pontos", "Total de pontos"],
@@ -87,8 +102,7 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
         ))}
       </div>
       {infracoes.length > 0 ? (
-        <div className="space-y-2">
-          <h5 className="text-xs font-bold uppercase tracking-wide text-[#214674]">Infrações do processo ({infracoes.length})</h5>
+        <Disclosure title="Infrações do processo" count={infracoes.length}>
           {infracoes.map((inf, index) => (
             <div key={`${String(inf.numero_auto || "inf")}-${index}`} className="grid grid-cols-1 gap-x-4 gap-y-1 rounded border border-slate-200 bg-slate-50 p-2 sm:grid-cols-2 lg:grid-cols-4">
               {processInfractionFields.filter(([key]) => String(inf[key] ?? "").trim()).map(([key, label]) => (
@@ -96,11 +110,10 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
               ))}
             </div>
           ))}
-        </div>
+        </Disclosure>
       ) : null}
       {andamentos.length > 0 ? (
-        <div className="space-y-2">
-          <h5 className="text-xs font-bold uppercase tracking-wide text-[#214674]">Andamentos ({andamentos.length})</h5>
+        <Disclosure title="Andamentos" count={andamentos.length}>
           <ol className="space-y-2 border-l-2 border-slate-200 pl-3">
             {andamentos.map((and, index) => (
               <li key={index} className="break-words">
@@ -111,7 +124,7 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
               </li>
             ))}
           </ol>
-        </div>
+        </Disclosure>
       ) : null}
     </div>
   )
@@ -120,8 +133,7 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
 function InfractionList({ title, items }: { title: string; items: Infraction[] }) {
   if (items.length === 0) return null
   return (
-    <div className="space-y-2">
-      <h4 className="text-sm font-bold uppercase tracking-wide text-[#214674]">{title}</h4>
+    <Disclosure title={title} count={items.length}>
       <div className="space-y-3">
         {items.map((item, index) => (
           <div key={`${String(item.numero_auto || "infracao")}-${index}`} className="overflow-hidden rounded-md border border-slate-200">
@@ -140,7 +152,7 @@ function InfractionList({ title, items }: { title: string; items: Infraction[] }
           </div>
         ))}
       </div>
-    </div>
+    </Disclosure>
   )
 }
 
