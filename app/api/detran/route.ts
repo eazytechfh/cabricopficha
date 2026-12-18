@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { AccessError, accessErrorStatus, requireSession } from '@/lib/server-access'
 
 const databaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const databaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -15,6 +16,7 @@ async function readHistory(table: string, select: string, cpf: string, cnh: stri
 
 export async function GET(request: Request) {
   try {
+    await requireSession()
     if (!databaseUrl || !databaseKey) return NextResponse.json({ error: 'Configuração do banco indisponível.' }, { status: 500 })
     const query = new URL(request.url).searchParams
     const cpf = (query.get('cpf') || '').replace(/\D/g, '')
@@ -26,6 +28,7 @@ export async function GET(request: Request) {
     ])
     return NextResponse.json({ consultas, processos })
   } catch (error) {
+    if (error instanceof AccessError) return NextResponse.json({ error: error.message }, { status: accessErrorStatus(error) })
     console.error('[Detran API] Falha ao carregar histórico:', error instanceof Error ? error.message : 'erro desconhecido')
     return NextResponse.json({ error: 'Não foi possível carregar o histórico da CNH.' }, { status: 502 })
   }
@@ -33,6 +36,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const session = await requireSession()
     const body = await request.json()
     const cpf = String(body.cpf || '').replace(/\D/g, '')
     const cnh = String(body.cnh || '').replace(/\D/g, '')
@@ -49,7 +53,7 @@ export async function POST(request: Request) {
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ cpf, cnh, data_nascimento: dataNascimento, data_primeira_cnh: dataPrimeiraCnh, uf: String(body.uf || 'RJ'), eh_pgu: body.eh_pgu === 'S' ? 'S' : 'N', consultor_id: String(body.consultor_id || '') }),
+      body: JSON.stringify({ cpf, cnh, data_nascimento: dataNascimento, data_primeira_cnh: dataPrimeiraCnh, uf: String(body.uf || 'RJ'), eh_pgu: body.eh_pgu === 'S' ? 'S' : 'N', consultor_id: session.nome }),
       signal: AbortSignal.timeout(15000),
       cache: 'no-store',
     })
@@ -57,6 +61,7 @@ export async function POST(request: Request) {
     if (!response.ok || !data?.job_id) return NextResponse.json({ status: 'erro', details: data?.details || 'Falha ao iniciar a consulta.' }, { status: response.status >= 400 ? response.status : 502 })
     return NextResponse.json({ job_id: data.job_id, status: data.status || 'em_fila' }, { status: 202 })
   } catch (error) {
+    if (error instanceof AccessError) return NextResponse.json({ status: 'erro', details: error.message }, { status: accessErrorStatus(error) })
     console.error('[Detran API] Falha ao iniciar consulta:', error instanceof Error ? error.name : 'erro desconhecido')
     return NextResponse.json({ status: 'erro', details: 'Não foi possível iniciar a consulta ao Detran.' }, { status: 502 })
   }

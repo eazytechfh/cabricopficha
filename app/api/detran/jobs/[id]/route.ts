@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
+import { AccessError, accessErrorStatus, requireSession } from '@/lib/server-access'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try { await requireSession() } catch (error) {
+    return NextResponse.json({ status: 'erro', details: error instanceof AccessError ? error.message : 'Sessão inválida.' }, { status: accessErrorStatus(error) })
+  }
   const { id } = await params
   if (!/^[a-zA-Z0-9-]{8,80}$/.test(id)) return NextResponse.json({ status: 'erro', details: 'Identificador inválido.' }, { status: 400 })
   const baseUrl = process.env.DETRAN_RPA_URL
