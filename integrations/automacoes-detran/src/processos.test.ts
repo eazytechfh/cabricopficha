@@ -90,3 +90,13 @@ test("quantidade le o resumo oficial", () => {
   assert.equal(quantidade(tabs, /todas as infracoes \(ultimos 5 anos\)/), 0)
   assert.equal(quantidade([], /x/), null)
 })
+
+test("cassacao: PROCESSO INEXISTENTE e negativo; com processo e conflito", () => {
+  assert.equal(classificarResposta({ ...base, formPresente: true, alertas: ["× Atenção! PROCESSO INEXISTENTE"] }).resultado, "negativo")
+  const r = classificarResposta({ ...base, alertas: ["PROCESSO INEXISTENTE"], tabelas: tab([["999999/2023", "", "", "", ""]]) })
+  assert.deepEqual([r.resultado, r.erro_codigo], ["erro", "RESPOSTA_CONFLITANTE"])
+})
+test("suspensao: erro ao listar processos e erro ate confirmar (nunca negativo direto)", () => {
+  const r = classificarResposta({ ...base, formPresente: true, alertas: ["× Atenção! Ocorreu um erro ao tentar listar processos de suspensão."] })
+  assert.deepEqual([r.resultado, r.erro_codigo], ["erro", "LISTAGEM_FALHOU"])
+})
