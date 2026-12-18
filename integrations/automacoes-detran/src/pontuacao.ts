@@ -77,6 +77,10 @@ export async function consultarPontuacao(browser: Browser, input: ConsultaInput)
     if (pontos > 0) {
       return { dados, etapa: { status: "concluida", resultado: "positivo", encontrado: true, processos: julgadas } }
     }
+    // Negativo estrutural: tabela oficial "Infracoes Pontuaveis" com todos os numeros em 0 e nenhuma infracao listada.
+    if (julgadas.length === 0 && todas.length === 0 && zeradaPontuaveis(tabelas)) {
+      return { dados, etapa: { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } }
+    }
     // Negativo so com mensagem oficial configurada; sem ela, ausencia de dados e erro, nunca negativo.
     const marcador = (process.env.DETRAN_PONTUACAO_NEGATIVO_TEXT || "").trim()
     if (marcador && texto.includes(marcador) && julgadas.length === 0) {
@@ -103,6 +107,15 @@ export async function consultarPontuacao(browser: Browser, input: ConsultaInput)
     }
     return { etapa }
   }
+}
+
+export function zeradaPontuaveis(tabelas: string[][][]): boolean {
+  const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const t = tabelas.find((x) => x[0]?.some((c) => /infracoes pontuaveis/.test(norm(c))) && x[0]?.some((c) => /quantidade/.test(norm(c))) && x[0]?.some((c) => /pontos/.test(norm(c))))
+  if (!t) return false
+  const linhas = t.slice(1).filter((r) => /pontuaveis/.test(norm(r[0] ?? "")))
+  if (!linhas.length) return false
+  return linhas.every((r) => r.slice(1).every((c) => /^0+$/.test(c.trim())))
 }
 
 function classify(e: unknown): string {

@@ -45,3 +45,11 @@ test("urls oficiais", () => {
   assert.equal(URLS.suspensao, "http://multas.detran.rj.gov.br/gaideweb2/acompanhamentoRecursoSuspensao")
   assert.equal(URLS.cassacao, "http://multas.detran.rj.gov.br/gaideweb2/acompanhamentoRecursoCassacao")
 })
+
+import { zeradaPontuaveis } from "./pontuacao.js"
+test("pontuacao zerada so e negativa com todos os numeros em 0", () => {
+  const cab = ["Infrações Pontuáveis e Mandatórias:", "Quantidade de Autos", "Pontos"]
+  assert.equal(zeradaPontuaveis([[cab, ["Infrações Pontuáveis (últimos 5 anos)", "0", "0"]]]), true)
+  assert.equal(zeradaPontuaveis([[cab, ["Infrações Pontuáveis (últimos 5 anos)", "2", "7"]]]), false)
+  assert.equal(zeradaPontuaveis([]), false)
+})
