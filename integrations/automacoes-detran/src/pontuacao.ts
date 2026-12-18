@@ -40,9 +40,11 @@ async function extract(page: Page, path: string): Promise<Record<string, string>
 export async function consultarPontuacao(browser: Browser, input: ConsultaInput): Promise<PontuacaoSaida> {
   const apiKey = process.env.TWOCAPTCHA_API_KEY
   if (!apiKey) return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "CAPTCHA_NAO_CONFIGURADO" } }
+  let fase = "CAPTCHA"
   try {
     const solver = new (TwoCaptcha as any).Solver(apiKey)
     const captcha = await solver.recaptcha(SITE_KEY, BASE_URL)
+    fase = "FORMULARIO"
     const page = await browser.newPage()
     await page.goto(BASE_URL, { waitUntil: "networkidle2", timeout: 30000 })
     await page.type("#cpf", input.cpf)
@@ -54,11 +56,13 @@ export async function consultarPontuacao(browser: Browser, input: ConsultaInput)
       if (el) { el.innerHTML = token; el.value = token }
     }, captcha.data)
     await page.click("input.btn-primary[value='Consultar']")
+    fase = "RESULTADO"
     await page.waitForSelector("table", { timeout: 25000 })
 
     const tabelas = (await page.evaluate(() => Array.from(document.querySelectorAll("table")).map((t) =>
       Array.from(t.querySelectorAll("tr")).map((r) => Array.from(r.querySelectorAll("td, th")).map((c) => c.textContent?.trim() || ""))))) as string[][][]
     const texto = (await page.evaluate(() => document.body.innerText)) as string
+    fase = "INFRACOES"
     const julgadas = await extract(page, "/busca/pontuaveis/julgadas/5anos")
     const todas = await extract(page, "/busca/5anos")
     const dados: PontuacaoDados = { tabelas, infracoes_5_anos: todas, infracoes_pontuaveis_julgadas_5_anos: julgadas }
@@ -74,7 +78,8 @@ export async function consultarPontuacao(browser: Browser, input: ConsultaInput)
     }
     return { dados, etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" } }
   } catch (e) {
-    return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: classify(e) } }
+    const codigo = classify(e)
+    return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo } }
   }
 }
 

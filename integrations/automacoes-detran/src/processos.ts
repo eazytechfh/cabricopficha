@@ -34,6 +34,7 @@ export type Snapshot = {
   marcadorNegativo: boolean
   alertas: string[]
   tabelas: { cabecalhos: string[]; linhas: string[][] }[]
+  mensagens: string[]
 }
 export type Classificacao = { resultado: "positivo" | "negativo" | "erro"; processos?: Record<string, string>[]; erro_codigo?: string }
 
@@ -110,7 +111,10 @@ async function capturar(page: Page, negativo: string): Promise<Snapshot> {
       return { cabecalhos, linhas }
     })
     const marcadorNegativo = !!neg && norm(document.body ? document.body.innerText : "").includes(norm(neg))
-    return { formPresente: !!document.getElementById("cpf") && !!document.getElementById("dataNascimento"), marcadorNegativo, alertas, tabelas }
+    const mensagens = (document.body ? document.body.innerText : "").split("\\n")
+      .map((s) => clean(s)).filter((s) => /encontrad|localizad|nenhum|n[aã]o consta|inexistent|captcha|processo/i.test(s))
+      .slice(-8)
+    return { formPresente: !!document.getElementById("cpf") && !!document.getElementById("dataNascimento"), marcadorNegativo, alertas, tabelas, mensagens }
   })(${JSON.stringify(negativo)}, ${JSON.stringify({ txt: MAX_TEXTO, al: MAX_ALERTAS, tb: MAX_TABELAS, ln: MAX_LINHAS })})`
   return (await page.evaluate(script)) as Snapshot
 }
@@ -145,7 +149,23 @@ async function consultarSite(tipo: TipoProcesso, browser: Browser, input: Consul
     const c = classificarResposta(snap, [input.cpf, cpfFormatado, input.cnh, input.data_nascimento, input.data_primeira_cnh, nasc, prim])
     if (c.resultado === "positivo") return { status: "concluida", resultado: "positivo", encontrado: true, processos: c.processos }
     if (c.resultado === "negativo") return { status: "concluida", resultado: "negativo", encontrado: false, processos: [] }
-    return erro(c.erro_codigo ?? "RESPOSTA_NAO_CLASSIFICAVEL")
+    const falha = erro(c.erro_codigo ?? "RESPOSTA_NAO_CLASSIFICAVEL")
+    if (process.env.DETRAN_DIAGNOSTICO === "1") {
+      const limparDiagnostico = (value: string) => {
+        let result = value
+        for (const secret of [input.cpf, cpfFormatado, input.cnh, input.data_nascimento, input.data_primeira_cnh, nasc, prim]) {
+          if (secret) result = result.split(secret).join("[omitido]")
+        }
+        return result.replace(/\d/g, "#").slice(0, 160)
+      }
+      falha.diagnostico = {
+        form: snap.formPresente,
+        cabecalhos: snap.tabelas.map((table) => table.cabecalhos.map(limparDiagnostico)),
+        alertas: snap.alertas.map(limparDiagnostico),
+        mensagens: snap.mensagens.map(limparDiagnostico),
+      }
+    }
+    return falha
   } catch (e) {
     const m = e instanceof Error ? e.message : ""
     if (/timeout/i.test(m)) return erro("TIMEOUT")

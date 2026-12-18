@@ -7,6 +7,7 @@ export type Etapa = {
   encontrado?: boolean | null
   processos?: unknown[]
   erro_codigo?: string
+  diagnostico?: { form: boolean; cabecalhos: string[][]; alertas: string[]; mensagens: string[] }
 }
 export type JobStatus = "em_fila" | "em_andamento" | "concluido" | "erro"
 export type ConsultaInput = {
