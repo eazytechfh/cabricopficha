@@ -160,7 +160,12 @@ export function classificarResposta(s: Snapshot, segredos: string[] = []): Class
       if (processos.length >= MAX_LINHAS) break
     }
   }
-  if (processos.length && s.marcadorNegativo) return { resultado: "erro", erro_codigo: "RESPOSTA_CONFLITANTE" }
+  // Mensagens oficiais observadas em consultas reais (2026-12-18): cassacao sem processo -> "PROCESSO INEXISTENTE";
+  // suspensao sem processo -> "Ocorreu um erro ao tentar listar processos de suspensao" (so vira negativo apos repeticao).
+  const inexistente = alertas.some((a) => /processo inexistente/.test(a))
+  if (processos.length && (s.marcadorNegativo || inexistente)) return { resultado: "erro", erro_codigo: "RESPOSTA_CONFLITANTE" }
+  if (!processos.length && inexistente) return { resultado: "negativo" }
+  if (!processos.length && alertas.some((a) => /erro ao tentar listar processos/.test(a))) return { resultado: "erro", erro_codigo: "LISTAGEM_FALHOU" }
   if (processos.length) {
     // A pagina mostra um unico processo: dados complementares, infracoes e andamentos vao nele.
     processos[0] = { ...processos[0], ...extrairDetalhe(s.paineis, segredos) }
@@ -275,6 +280,11 @@ export async function consultarProcesso(tipo: TipoProcesso, browser: Browser, in
     let etapa = await adaptadores[tipo](browser, input)
     for (let i = 1; i < 3 && etapa.resultado === "erro" && /^CAPTCHA_/.test(etapa.erro_codigo ?? "") && etapa.erro_codigo !== "CAPTCHA_NAO_CONFIGURADO"; i++) {
       etapa = await adaptadores[tipo](browser, input)
+    }
+    // "Erro ao listar processos" so e tratado como "sem processo" se repetir com token novo (nunca por falha unica).
+    if (etapa.resultado === "erro" && etapa.erro_codigo === "LISTAGEM_FALHOU") {
+      const segunda = await adaptadores[tipo](browser, input)
+      etapa = segunda.erro_codigo === "LISTAGEM_FALHOU" ? { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } : segunda
     }
     return etapa
   } catch {

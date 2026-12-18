@@ -105,8 +105,9 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
     if (pontos > 0) {
       return { dados, etapa: { status: "concluida", resultado: "positivo", encontrado: true, processos: julgadas } }
     }
-    // Negativo estrutural: tabela oficial "Infracoes Pontuaveis" com todos os numeros em 0 e nenhuma infracao listada.
-    if (julgadas.length === 0 && todas.length === 0 && zeradaPontuaveis(tabelas)) {
+    // Negativo estrutural: tabela oficial "Infracoes Pontuaveis" com todos os numeros em 0 e nenhuma infracao pontuavel julgada.
+    // (as demais infracoes, nao pontuaveis ou nao julgadas, continuam gravadas em infracoes_5_anos)
+    if (julgadas.length === 0 && zeradaPontuaveis(tabelas)) {
       return { dados, etapa: { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } }
     }
     // Negativo so com mensagem oficial configurada; sem ela, ausencia de dados e erro, nunca negativo.
