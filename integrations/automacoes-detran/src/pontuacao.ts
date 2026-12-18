@@ -34,8 +34,9 @@ async function extract(page: Page, path: string): Promise<Record<string, string>
     }
     const clean = (v) => (v || "").replace(/\\s+/g, " ").trim()
     const field = (root, label) => {
-      const w = label.toLocaleLowerCase("pt-BR")
-      const el = Array.from(root.querySelectorAll("label")).find((i) => clean(i.textContent).replace(/:$/, "").toLocaleLowerCase("pt-BR") === w)
+      const sa = (v) => v.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("pt-BR")
+      const w = sa(label)
+      const el = Array.from(root.querySelectorAll("label")).find((i) => sa(clean(i.textContent).replace(/:$/, "")) === w)
       if (!el || !el.parentElement) return ""
       return clean(Array.from(el.parentElement.querySelectorAll("span")).map((s) => s.textContent).join(" "))
     }
