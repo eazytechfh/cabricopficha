@@ -12,6 +12,11 @@ create table if not exists public.historico_processos_cnh (
 
 create index if not exists historico_processos_cnh_condutor_data_idx on public.historico_processos_cnh (cpf_condutor, cnh_condutor, created_at desc);
 
+alter table public.historico_processos_cnh enable row level security;
+revoke all on public.historico_processos_cnh from anon, authenticated;
+grant select, insert on public.historico_processos_cnh to service_role;
+grant usage, select on sequence public.historico_processos_cnh_id_seq to service_role;
+
 comment on table public.historico_processos_cnh is 'Resultado do acompanhamento de processos; não representa penalidade ativa.';
 
 alter table public.historico_consultas_cnh
