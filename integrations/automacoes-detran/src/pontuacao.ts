@@ -79,7 +79,13 @@ export async function consultarPontuacao(browser: Browser, input: ConsultaInput)
     return { dados, etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" } }
   } catch (e) {
     const codigo = classify(e)
-    return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo } }
+    const etapa: Etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo }
+    if (process.env.DETRAN_DIAGNOSTICO === "1") {
+      // Temporario: so a mensagem do erro, com digitos mascarados (sem CPF/CNH/datas).
+      const msg = (e instanceof Error ? e.message : String(e)).replace(/\d/g, "#").slice(0, 200)
+      etapa.diagnostico = { form: false, cabecalhos: [], alertas: [], mensagens: [`fase=${fase} erro=${msg}`] }
+    }
+    return { etapa }
   }
 }
 

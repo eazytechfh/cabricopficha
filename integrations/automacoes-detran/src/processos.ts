@@ -68,7 +68,7 @@ function limpar(v: string, segredos: string[]): string {
 
 export function classificarResposta(s: Snapshot, segredos: string[] = []): Classificacao {
   const alertas = s.alertas.map(norm)
-  if (alertas.some((a) => /captcha|robo|recaptcha/.test(a))) return { resultado: "erro", erro_codigo: "CAPTCHA_REJEITADO" }
+  if (alertas.some((a) => /captcha|robo|recaptcha|resposta cont/.test(a))) return { resultado: "erro", erro_codigo: "CAPTCHA_REJEITADO" }
   if (alertas.some((a) => /invalid|incorret|obrigatori|preench/.test(a))) return { resultado: "erro", erro_codigo: "DADOS_REJEITADOS" }
 
   const processos: Record<string, string>[] = []
@@ -186,7 +186,12 @@ export const adaptadores: Record<TipoProcesso, Adaptador> = {
 
 export async function consultarProcesso(tipo: TipoProcesso, browser: Browser, input: ConsultaInput): Promise<Etapa> {
   try {
-    return await adaptadores[tipo](browser, input)
+    // O Detran as vezes recusa o token do 2Captcha; um token novo costuma resolver. Ate 3 tentativas.
+    let etapa = await adaptadores[tipo](browser, input)
+    for (let i = 1; i < 3 && etapa.resultado === "erro" && /^CAPTCHA_/.test(etapa.erro_codigo ?? "") && etapa.erro_codigo !== "CAPTCHA_NAO_CONFIGURADO"; i++) {
+      etapa = await adaptadores[tipo](browser, input)
+    }
+    return etapa
   } catch {
     return { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "ERRO_INESPERADO" }
   }
