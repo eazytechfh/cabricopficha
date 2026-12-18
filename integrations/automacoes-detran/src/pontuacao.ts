@@ -43,15 +43,25 @@ async function extract(page: Page, path: string): Promise<Record<string, string>
   })()`) as Promise<Record<string, string>[]>
 }
 
+/** Ate 3 tentativas (token novo) quando o captcha/resultado falha; nunca transforma falha em negativo. */
 export async function consultarPontuacao(browser: Browser, input: ConsultaInput): Promise<PontuacaoSaida> {
+  let r = await tentarPontuacao(browser, input)
+  for (let i = 1; i < 3 && r.etapa.resultado === "erro" && /^(CAPTCHA_FALHOU|RESULTADO_FALHOU)$/.test(r.etapa.erro_codigo ?? ""); i++) {
+    r = await tentarPontuacao(browser, input)
+  }
+  return r
+}
+
+async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<PontuacaoSaida> {
   const apiKey = process.env.TWOCAPTCHA_API_KEY
   if (!apiKey) return { etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "CAPTCHA_NAO_CONFIGURADO" } }
   let fase = "CAPTCHA"
+  let page: Page | undefined
   try {
     const solver = new (TwoCaptcha as any).Solver(apiKey)
     const captcha = await solver.recaptcha(SITE_KEY, BASE_URL)
     fase = "FORMULARIO"
-    const page = await browser.newPage()
+    page = await browser.newPage()
     await page.goto(BASE_URL, { waitUntil: "networkidle2", timeout: 30000 })
     await page.type("#cpf", input.cpf)
     await page.type("#cnh", input.cnh)
@@ -106,6 +116,8 @@ export async function consultarPontuacao(browser: Browser, input: ConsultaInput)
       etapa.diagnostico = { form: false, cabecalhos: [], alertas: [], mensagens: [`fase=${fase} erro=${msg}`] }
     }
     return { etapa }
+  } finally {
+    await page?.close().catch(() => undefined)
   }
 }
 
