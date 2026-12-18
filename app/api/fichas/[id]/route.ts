@@ -3,7 +3,8 @@ import { deleteFicha, deleteFichaFromExcel, getFichaById, updateFicha, updateFic
 import { canEditFicha, normalizeFichaValues, toRecordValues } from "@/lib/ficha-utils"
 import { createActivityLog } from "@/lib/server-activity-logs"
 import { buildFichaChanges } from "@/lib/ficha-change-log"
-import type { ConsultorSession, FichaFormValues } from "@/lib/ficha-types"
+import type { FichaFormValues } from "@/lib/ficha-types"
+import { accessErrorStatus, requireSession } from "@/lib/server-access"
 
 type RouteContext = {
   params: Promise<{ id: string }>
@@ -72,21 +73,22 @@ function summarizeFichaChanges(changes: Array<{ field: string }>) {
 
 export async function GET(_: Request, context: RouteContext) {
   try {
+    await requireSession()
     const { id } = await context.params
     const ficha = await getFichaById(id)
     return NextResponse.json({ ficha })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao buscar ficha."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
   try {
+    const consultor = await requireSession()
     const { id } = await context.params
-    const { data, consultor } = (await request.json()) as {
+    const { data } = (await request.json()) as {
       data: FichaFormValues
-      consultor: ConsultorSession
     }
 
     console.log("Iniciando atualizacao da ficha", { id, consultorId: consultor.id })
@@ -139,14 +141,14 @@ export async function PATCH(request: Request, context: RouteContext) {
   } catch (error) {
     console.error("Erro ao atualizar ficha:", error)
     const message = error instanceof Error ? error.message : "Erro ao atualizar ficha."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
   try {
+    const consultor = await requireSession()
     const { id } = await context.params
-    const { consultor } = (await request.json()) as { consultor: ConsultorSession }
     const current = await getFichaById(id)
 
     if (!canEditFicha(consultor.id, consultor.nivelAcesso, current)) {
@@ -179,6 +181,6 @@ export async function DELETE(request: Request, context: RouteContext) {
     return NextResponse.json({ ok: true, excelSaved })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao excluir ficha."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }

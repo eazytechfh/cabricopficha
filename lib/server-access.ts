@@ -1,7 +1,33 @@
 import type { AccessCodeRecord, ConsultorSession } from "@/lib/ficha-types"
+import { cookies } from "next/headers"
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+const ACCESS_COOKIE = "cabricop_access_token"
+const REFRESH_COOKIE = "cabricop_refresh_token"
+
+export class AccessError extends Error {
+  constructor(message: string, public status: 401 | 403 = 401) {
+    super(message)
+  }
+}
+
+export function accessErrorStatus(error: unknown) {
+  return error instanceof AccessError ? error.status : 500
+}
+
+async function setSessionCookies(accessToken: string, refreshToken: string, expiresIn: number) {
+  const cookieStore = await cookies()
+  const options = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" }
+  cookieStore.set(ACCESS_COOKIE, accessToken, { ...options, maxAge: expiresIn })
+  cookieStore.set(REFRESH_COOKIE, refreshToken, { ...options, maxAge: 60 * 60 * 24 * 30 })
+}
+
+export async function clearSessionCookies() {
+  const cookieStore = await cookies()
+  cookieStore.delete(ACCESS_COOKIE)
+  cookieStore.delete(REFRESH_COOKIE)
+}
 
 type UserProfileApiRecord = {
   id?: string
@@ -99,6 +125,50 @@ async function fetchProfileById(id: string) {
   return payload[0] ?? null
 }
 
+async function fetchAuthUserId(accessToken: string) {
+  const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: serviceRoleKey as string, Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  })
+  if (!response.ok) return ""
+  const user = (await response.json()) as AuthUserApiRecord
+  return String(user.id || "")
+}
+
+export async function requireSession(): Promise<ConsultorSession> {
+  ensureConfig()
+  const cookieStore = await cookies()
+  let accessToken = cookieStore.get(ACCESS_COOKIE)?.value || ""
+  let userId = accessToken ? await fetchAuthUserId(accessToken) : ""
+
+  if (!userId) {
+    const refreshToken = cookieStore.get(REFRESH_COOKIE)?.value
+    if (!refreshToken) throw new AccessError("Sessão expirada. Entre novamente.")
+    const response = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: getHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      cache: "no-store",
+    })
+    if (!response.ok) throw new AccessError("Sessão expirada. Entre novamente.")
+    const refreshed = (await response.json()) as { access_token?: string; refresh_token?: string; expires_in?: number }
+    accessToken = refreshed.access_token || ""
+    userId = accessToken ? await fetchAuthUserId(accessToken) : ""
+    if (!userId || !refreshed.refresh_token) throw new AccessError("Sessão expirada. Entre novamente.")
+    await setSessionCookies(accessToken, refreshed.refresh_token, refreshed.expires_in || 3600)
+  }
+
+  const profile = await fetchProfileById(userId)
+  if (!profile?.ativo) throw new AccessError("Acesso não autorizado.", 403)
+  return mapConsultorSession(profile)
+}
+
+export async function requireAdminSession() {
+  const session = await requireSession()
+  if (session.nivelAcesso !== "admin") throw new AccessError("Acesso restrito ao administrador.", 403)
+  return session
+}
+
 export async function getAccessByCredentials(email: string, password: string): Promise<ConsultorSession | null> {
   ensureConfig()
 
@@ -109,7 +179,9 @@ export async function getAccessByCredentials(email: string, password: string): P
     cache: "no-store",
   })
 
-  const tokenPayload = await parseJsonResponse<{ user?: AuthUserApiRecord }>(
+  if (tokenResponse.status === 400 || tokenResponse.status === 401) return null
+
+  const tokenPayload = await parseJsonResponse<{ user?: AuthUserApiRecord; access_token?: string; refresh_token?: string; expires_in?: number }>(
     tokenResponse,
     "E-mail ou senha invalidos."
   )
@@ -118,10 +190,11 @@ export async function getAccessByCredentials(email: string, password: string): P
   if (!authUserId) return null
 
   const profile = await fetchProfileById(authUserId)
-  if (!profile || !profile.ativo) {
+  if (!profile || !profile.ativo || !tokenPayload.access_token || !tokenPayload.refresh_token) {
     return null
   }
 
+  await setSessionCookies(tokenPayload.access_token, tokenPayload.refresh_token, tokenPayload.expires_in || 3600)
   await touchLastLogin(authUserId)
   return mapConsultorSession(profile)
 }
@@ -253,20 +326,6 @@ export async function resetPasswordWithEmailAndPhone(input: {
 
   await parseJsonResponse(response, "Erro ao redefinir a senha.")
   await clearMustChangePassword(userId, normalizedPassword)
-}
-
-export async function assertAdminAccess(consultor: ConsultorSession | null | undefined) {
-  if (!consultor?.id) {
-    throw new Error("Acesso nao autorizado.")
-  }
-
-  const currentAccess = await fetchProfileById(consultor.id)
-
-  if (!currentAccess || !currentAccess.ativo || currentAccess.nivel_acesso !== "admin") {
-    throw new Error("Acesso restrito ao administrador.")
-  }
-
-  return mapConsultorSession(currentAccess)
 }
 
 export async function getAccessCodes() {

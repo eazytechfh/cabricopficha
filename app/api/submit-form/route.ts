@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { calculatePrazoServico } from '@/lib/prazo-servico'
 import { parsePaymentAmount, parsePaymentEntries, reconcilePaymentValues, validatePaymentEntries } from '@/lib/payment-details'
+import { accessErrorStatus, requireSession } from '@/lib/server-access'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -15,6 +16,10 @@ export async function POST(request: Request) {
   }
 
   try {
+    const consultor = await requireSession()
+    if (consultor.nivelAcesso === "andamento") {
+      return NextResponse.json({ error: 'Você não tem permissão para criar fichas.' }, { status: 403 })
+    }
     const data = await request.json()
     const payments = parsePaymentEntries(data.pagamentos, data)
     const paymentError = validatePaymentEntries(String(data.valorTotal || ''), payments)
@@ -105,7 +110,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       { error: `Erro ao salvar dados: ${errorMessage}` },
-      { status: 500 }
+      { status: accessErrorStatus(error) }
     )
   }
 }

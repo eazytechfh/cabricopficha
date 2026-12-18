@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
-import { assertAdminAccess, createAccessCode, getAccessCodes } from "@/lib/server-access"
-import type { AccessCodeRecord, ConsultorSession } from "@/lib/ficha-types"
+import { accessErrorStatus, requireAdminSession, createAccessCode, getAccessCodes } from "@/lib/server-access"
+import type { AccessCodeRecord } from "@/lib/ficha-types"
 
 function normalizeAccessLevel(value: AccessCodeRecord["nivelAcesso"] | undefined): AccessCodeRecord["nivelAcesso"] {
   if (value === "admin" || value === "andamento") return value
@@ -11,7 +11,6 @@ export async function POST(request: Request) {
   try {
     const payload = (await request.json()) as {
       action?: "list" | "create"
-      consultor?: ConsultorSession
       input?: {
         nomeResponsavel?: string
         email?: string
@@ -22,7 +21,7 @@ export async function POST(request: Request) {
       }
     }
 
-    await assertAdminAccess(payload.consultor)
+    await requireAdminSession()
 
     if (payload.action === "list") {
       const users = await getAccessCodes()
@@ -59,6 +58,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Acao invalida." }, { status: 400 })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao processar usuarios."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }

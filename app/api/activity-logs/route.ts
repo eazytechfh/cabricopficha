@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server"
-import { assertAdminAccess } from "@/lib/server-access"
+import { accessErrorStatus, requireAdminSession, requireSession } from "@/lib/server-access"
 import { getLatestActivityLog, listActivityLogs } from "@/lib/server-activity-logs"
-import type { ActivityLogRecord, ConsultorSession } from "@/lib/ficha-types"
+import type { ActivityLogRecord } from "@/lib/ficha-types"
 
 type Payload = {
   action?: "latest" | "timeline"
   entityType?: ActivityLogRecord["entityType"]
   entityId?: string
-  consultor?: ConsultorSession
 }
 
 export async function POST(request: Request) {
   try {
+    await requireSession()
     const payload = (await request.json()) as Payload
 
     if (payload.action === "latest") {
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     }
 
     if (payload.action === "timeline") {
-      await assertAdminAccess(payload.consultor)
+      await requireAdminSession()
       const logs = await listActivityLogs(200)
       return NextResponse.json({ logs })
     }
@@ -35,6 +35,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Acao invalida." }, { status: 400 })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao carregar logs."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server"
-import { assertAdminAccess } from "@/lib/server-access"
+import { accessErrorStatus, requireAdminSession, requireSession } from "@/lib/server-access"
 import { getServerDocumentTemplate, updateServerDocumentTemplate } from "@/lib/server-document-templates"
-import type { ConsultorSession } from "@/lib/ficha-types"
 import type { DocumentTemplateKind } from "@/lib/document-templates"
 import { parseDocumentTemplateKind, validateDocumentTemplateContent } from "@/lib/document-template-validation"
 
 export async function POST(request: Request) {
   try {
+    await requireSession()
     let rawPayload: unknown
     try {
       rawPayload = await request.json()
@@ -22,7 +22,6 @@ export async function POST(request: Request) {
       action?: "get" | "update"
       kind?: DocumentTemplateKind
       content?: string
-      consultor?: ConsultorSession
     }
     const kind = parseDocumentTemplateKind(payload.kind)
 
@@ -36,7 +35,7 @@ export async function POST(request: Request) {
     }
 
     if (payload.action === "update") {
-      await assertAdminAccess(payload.consultor)
+      const admin = await requireAdminSession()
       let content: string
       try {
         content = validateDocumentTemplateContent(payload.content)
@@ -45,13 +44,13 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: message }, { status: 400 })
       }
 
-      const template = await updateServerDocumentTemplate(kind, content, payload.consultor as ConsultorSession)
+      const template = await updateServerDocumentTemplate(kind, content, admin)
       return NextResponse.json({ template })
     }
 
     return NextResponse.json({ error: "Acao invalida." }, { status: 400 })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao processar modelo."
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: accessErrorStatus(error) })
   }
 }
