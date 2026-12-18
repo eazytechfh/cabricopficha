@@ -81,3 +81,12 @@ test("detalhe: dados do processo, infracoes e andamentos (estrutura real, dados 
   const r = classificarResposta({ ...base, tabelas: [{ cabecalhos: ["PROCESSO", "DATA DO PROCESSO", "SITUAÇÃO ATUAL"], linhas: [["E-16/061/000001/2019", "01/02/2019", "PENALIDADE CUMPRIDA"]] }], paineis }, [])
   assert.equal(r.resultado, "positivo"); assert.equal((r.processos?.[0].andamentos as unknown[]).length, 3)
 })
+
+import { quantidade } from "./pontuacao.js"
+test("quantidade le o resumo oficial", () => {
+  const tabs = [[["Infrações Pontuáveis e Mandatórias:", "Quantidade de Autos", "Pontos"], ["Infrações Pontuáveis (últimos 5 anos)", "1", "7"], ["Infrações Pontuáveis (últimos 12 meses)", "0", "0"]],
+    [["Todas as Infrações", "Quantidade de Autos"], ["Todas as Infrações (últimos 5 anos)", "0"]]]
+  assert.equal(quantidade(tabs, /pontuaveis.*5 anos/), 1)
+  assert.equal(quantidade(tabs, /todas as infracoes \(ultimos 5 anos\)/), 0)
+  assert.equal(quantidade([], /x/), null)
+})
