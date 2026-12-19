@@ -18,7 +18,7 @@ export type PontuacaoSaida = { etapa: Etapa; dados?: PontuacaoDados }
 
 // Desde 2026 o Detran abre os detalhes por POST do formulario #formDetalheDaConsulta (cpf/cnh/uf/pgu ocultos);
 // GET direto na URL cai em "portal em manutencao". O POST e feito dentro da pagina de resultado (mesma sessao).
-async function extract(page: Page, path: string): Promise<Record<string, string>[]> {
+async function extractUma(page: Page, path: string): Promise<Record<string, string>[]> {
   const t0 = Date.now()
   log("info", "abrindo_detalhe", { site: "pontuacao", lista: path })
   await page.addScriptTag({ content: "globalThis.__name = function(v){return v};" })
@@ -56,6 +56,17 @@ async function extract(page: Page, path: string): Promise<Record<string, string>
   if (r.erro) throw new Error(`${r.erro} status=${r.status ?? "-"} ${r.texto ?? ""}`)
   log("info", "infracoes_lidas", { site: "pontuacao", lista: path, qtd: r.itens?.length ?? 0, ms: Date.now() - t0 })
   return r.itens ?? []
+}
+
+/** A listagem de infracoes do portal as vezes demora/falha (~60 s) em CPFs com muitas infracoes: ate 2 tentativas na mesma sessao. */
+async function extract(page: Page, path: string): Promise<Record<string, string>[]> {
+  try { return await extractUma(page, path) }
+  catch (e) {
+    // Registra so o tipo da falha (status HTTP / motivo curto), nunca o texto da pagina.
+    const m = e instanceof Error ? e.message : ""
+    log("warn", "detalhe_falhou_tentando_de_novo", { site: "pontuacao", lista: path, motivo: /status=(\d+)/.exec(m)?.[0] ?? m.split(/\s/)[0].slice(0, 40) })
+    return extractUma(page, path)
+  }
 }
 
 /** Ate 3 tentativas (token novo) quando o captcha/resultado falha; nunca transforma falha em negativo. */

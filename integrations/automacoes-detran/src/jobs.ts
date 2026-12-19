@@ -107,7 +107,9 @@ async function executar(job: Job) {
     ])
     // Negativo de processo so e forte se a pontuacao confirmou que CPF/CNH/datas existem no Detran.
     // (Teste com identidade inexistente: cassacao e suspensao voltaram "negativo" mesmo assim.)
-    if (job.etapas.pontuacao.resultado === "erro") {
+    // Se a pontuacao chegou a carregar o resumo (falhou depois, ao listar infracoes), a identidade existe.
+    const identidadeExiste = !["erro"].includes(job.etapas.pontuacao.resultado ?? "") || /^(INFRACOES_FALHOU|PONTUACAO_NAO_CLASSIFICAVEL)$/.test(job.etapas.pontuacao.erro_codigo ?? "")
+    if (!identidadeExiste) {
       for (const k of ["cassacao", "suspensao"] as const) {
         if (job.etapas[k].resultado === "negativo") job.etapas[k] = { ...job.etapas[k], aviso: "IDENTIDADE_NAO_CONFIRMADA" }
       }
