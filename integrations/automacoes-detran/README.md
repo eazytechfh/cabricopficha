@@ -6,7 +6,7 @@ Servico Node/Puppeteer (Chromium) para consultas Detran-RJ. Deploy via Coolify (
 - `GET /health` -> `{status, fila, ativos}`
 - `POST /v1/consultas` `{cpf, cnh, data_nascimento, data_primeira_cnh, uf, eh_pgu, consultor_id}` -> `202 {job_id}` (400 dados invalidos, 429 fila cheia)
 - `GET /v1/consultas/:job_id` -> `{job_id, status: em_fila|em_andamento|concluido|erro, etapas:{pontuacao,cassacao,suspensao}, created_at, updated_at}`
-  - etapa: `{status: pendente|em_andamento|concluida, resultado: positivo|negativo|erro, encontrado: true|false|null, processos?, erro_codigo?}`
+  - etapa: `{status: pendente|em_andamento|concluida, resultado: positivo|negativo|erro, encontrado: true|false|null, processos?, erro_codigo?}`; `persistencia?: ok|falhou` no job
   - `erro` => `encontrado: null`. Erro nunca vira negativo. CPF/CNH nunca sao retornados nem logados.
 
 ## Persistencia
@@ -20,14 +20,17 @@ Adaptadores independentes (cada um solve seu proprio reCAPTCHA via 2captcha):
 - Classificacao conservadora (`classificarResposta`, funcao pura testada com dados sinteticos):
   - **positivo**: tabela com coluna "Processo" e linha com identificador numerico. Extrai so `numero_processo, situacao, fase, instancia, data` (max 20 linhas, 120 chars/valor; CPF/CNH/datas informados sao mascarados).
   - **negativo**: somente se o texto oficial configurado (`DETRAN_PROCESSO_SUSPENSAO_NEGATIVO_TEXT` / `DETRAN_PROCESSO_CASSACAO_NEGATIVO_TEXT`) aparecer e nao houver processos.
-  - **erro**: qualquer outro caso (`CAPTCHA_REJEITADO`, `DADOS_REJEITADOS`, `RESPOSTA_CONFLITANTE`, `RESPOSTA_NAO_RECONHECIDA`, `RESPOSTA_NAO_CLASSIFICAVEL`, `DATA_INVALIDA`, `CAPTCHA_NAO_CONFIGURADO`, `TIMEOUT`, `DETRAN_INDISPONIVEL`, `ERRO_INESPERADO`). Erro nunca vira negativo.
+  - **erro**: qualquer outro caso (`CAPTCHA_REJEITADO`, `LISTAGEM_FALHOU_REPETIDA`, `TIMEOUT_JOB`, `DADOS_REJEITADOS`, `RESPOSTA_CONFLITANTE`, `RESPOSTA_NAO_RECONHECIDA`, `RESPOSTA_NAO_CLASSIFICAVEL`, `DATA_INVALIDA`, `CAPTCHA_NAO_CONFIGURADO`, `TIMEOUT`, `DETRAN_INDISPONIVEL`, `ERRO_INESPERADO`). Erro nunca vira negativo.
 - Nenhuma pagina/HTML e salvo ou logado; so o snapshot limitado e os campos acima.
 - Acompanhamento de processo nao informa penalidade ativa: `possui_suspensao_ativa`/`possui_cassacao_ativa` continuam `null`.
 
-## Pendencias (nao confirmadas)
-- Estrutura real da resposta (tabela, cabecalhos, mensagens de "processo encontrado"/"nao encontrado") so aparece apos consulta com CPF/CNH reais + captcha; nao foi observada. Validar com um CPF/CNH autorizado em ambiente controlado e ajustar `CAMPOS`/regex em `processos.ts` e as env de mensagem negativa.
-- Pontuacao negativa: so quando `DETRAN_PONTUACAO_NEGATIVO_TEXT` (texto oficial) estiver configurado; caso contrario `PONTUACAO_NAO_CLASSIFICAVEL`.
-- Seletores da pontuacao herdados do robo anterior.
+## Estado verificado (19/12/2026)
+- Estrutura real da resposta ja observada em consultas reais: paineis "Dados do Processo", "Infracoes do Processo" e "ANDAMENTOS"; cassacao sem processo = alerta oficial "PROCESSO INEXISTENTE".
+- **Suspensao sem processo**: o portal responde "Ocorreu um erro ao tentar listar processos de suspensao". Isso NAO e prova de ausencia de processo (mesma mensagem pode ocorrer por indisponibilidade/dados nao localizados). Apos 2 tentativas com token novo a etapa fica `erro` / `LISTAGEM_FALHOU_REPETIDA`. So vira `negativo` com opt-in `DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO=true` (inferencia assumida pela operacao).
+- Limites de extracao: ate 30 infracoes e 60 andamentos por processo, 160 caracteres por valor. Se houver mais itens, o processo recebe `truncado: true` (a UI avisa).
+- Jobs: ~9 min no total (pontuacao ~5 min, cada processo ~3 min, dominado pelo 2Captcha). `JOB_TIMEOUT_MINUTES` (20) encerra jobs travados com `TIMEOUT_JOB`. Fila em memoria: reiniciar o contêiner perde jobs em andamento.
+- `GET /v1/consultas/:id` traz `persistencia: "ok"|"falhou"`; falha de gravacao => `status: "erro"`, nunca "concluido".
+- Pontuacao negativa: tabela oficial "Infracoes Pontuaveis" zerada e nenhuma infracao pontuavel (ou `DETRAN_PONTUACAO_NEGATIVO_TEXT`).
 
 ## Testes
 `npm test` (classificacao com snapshots sinteticos) e `npm run build`.

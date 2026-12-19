@@ -45,6 +45,8 @@ export type Detalhe = {
   prazos?: Record<string, string>
   infracoes?: Record<string, string>[]
   andamentos?: Record<string, string>[]
+  /** true se infracoes/andamentos foram cortados pelos limites de extracao (lista incompleta) */
+  truncado?: boolean
 }
 export type Classificacao = { resultado: "positivo" | "negativo" | "erro"; processos?: Record<string, unknown>[]; erro_codigo?: string }
 
@@ -106,7 +108,7 @@ export function extrairDetalhe(paineis: Painel[] | undefined, segredos: string[]
           if (!v || /^x+(\/x+)*$/i.test(v)) return // "xx/xx/xxxx" = prazo nao aplicavel
           if (prazos) { (d.prazos ??= {})[c.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")] = v; return }
           const k = DADOS_CAMPOS.find(([, re]) => re.test(c))?.[0] as keyof Detalhe | undefined
-          if (k && k !== "prazos" && k !== "infracoes" && k !== "andamentos" && !d[k]) d[k] = v
+          if (k && k !== "prazos" && k !== "infracoes" && k !== "andamentos" && k !== "truncado" && !d[k]) d[k] = v
         })
       }
     } else if (t.startsWith("infracoes do processo")) {
@@ -121,6 +123,7 @@ export function extrairDetalhe(paineis: Painel[] | undefined, segredos: string[]
         }
       }
       d.infracoes = lista
+      if (p.tabelas.some((tab) => tab.linhas.length > MAX_INFRACOES)) d.truncado = true
     } else if (t.startsWith("andamentos")) {
       const lista: Record<string, string>[] = []
       for (const tab of p.tabelas) {
@@ -135,6 +138,7 @@ export function extrairDetalhe(paineis: Painel[] | undefined, segredos: string[]
         if (lista.length >= MAX_ANDAMENTOS) break
       }
       d.andamentos = lista
+      if (p.tabelas.length > MAX_ANDAMENTOS) d.truncado = true
     }
   }
   return d
@@ -201,12 +205,12 @@ async function capturar(page: Page, negativo: string): Promise<Snapshot> {
       const tt = p.querySelector(":scope > .panel-heading .panel-title")
       const tabelas = Array.from(p.querySelectorAll("table")).filter((t) => t.closest(".panel") === p).slice(0, M.an).map((t) => ({
         cab: Array.from(t.querySelectorAll("thead th")).map((c) => clean(c.textContent)).filter(Boolean),
-        linhas: Array.from(t.querySelectorAll("tbody tr")).slice(0, M.ln).map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => clean(c.textContent))),
+        linhas: Array.from(t.querySelectorAll("tbody tr")).slice(0, M.lp).map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => clean(c.textContent))),
       }))
       return { titulo: tt ? clean(tt.textContent) : "", tabelas }
     }).filter((p) => p.titulo).slice(0, 12)
     return { paineis, formPresente: !!document.getElementById("cpf") && !!document.getElementById("dataNascimento"), marcadorNegativo, alertas, tabelas, mensagens }
-  })(${JSON.stringify(negativo)}, ${JSON.stringify({ txt: MAX_TEXTO, al: MAX_ALERTAS, tb: MAX_TABELAS, ln: MAX_LINHAS, an: 60 })})`
+  })(${JSON.stringify(negativo)}, ${JSON.stringify({ txt: MAX_TEXTO, al: MAX_ALERTAS, tb: MAX_TABELAS, ln: MAX_LINHAS, lp: MAX_INFRACOES + 1, an: MAX_ANDAMENTOS + 1 })})`
   return (await page.evaluate(script)) as Snapshot
 }
 
@@ -282,14 +286,24 @@ async function comCaptchaRetry(tipo: TipoProcesso, browser: Browser, input: Cons
   return etapa
 }
 
+/** Opt-in: aceita "erro ao listar processos" repetido como negativo (inferencia nao comprovada pelo Detran). */
+const listagemFalhouComoNegativo = () => /^(1|true|sim)$/i.test((process.env.DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO || "").trim())
+
 export async function consultarProcesso(tipo: TipoProcesso, browser: Browser, input: ConsultaInput): Promise<Etapa> {
   try {
     let etapa = await comCaptchaRetry(tipo, browser, input)
-    // "Erro ao listar processos" so e tratado como "sem processo" se repetir com token novo (nunca por falha unica).
+    // "Erro ao listar processos" repetido com token novo NAO prova ausencia de processo: o portal responde
+    // igual para quem nao tem processo e (possivelmente) para indisponibilidade/dados nao localizados.
+    // Por padrao continua sendo ERRO (LISTAGEM_FALHOU_REPETIDA). So vira negativo com opt-in explicito
+    // (DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO=true), quando a operacao aceita essa inferencia.
     if (etapa.resultado === "erro" && etapa.erro_codigo === "LISTAGEM_FALHOU") {
-      log("info", "confirmando_sem_processo", { site: tipo })
+      log("info", "confirmando_listagem_falhou", { site: tipo })
       const segunda = await comCaptchaRetry(tipo, browser, input)
-      etapa = segunda.erro_codigo === "LISTAGEM_FALHOU" ? { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } : segunda
+      if (segunda.erro_codigo !== "LISTAGEM_FALHOU") etapa = segunda
+      else if (listagemFalhouComoNegativo()) {
+        log("warn", "listagem_falhou_inferida_negativo", { site: tipo })
+        etapa = { status: "concluida", resultado: "negativo", encontrado: false, processos: [] }
+      } else etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "LISTAGEM_FALHOU_REPETIDA" }
     }
     return etapa
   } catch {

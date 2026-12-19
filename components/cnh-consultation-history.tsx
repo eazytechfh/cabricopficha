@@ -100,6 +100,15 @@ const processInfractionFields: Array<[string, string]> = [
 ]
 const andamentoFields: Array<[string, string]> = [["data", "Data"], ["entregue", "Entregue"], ["rastreamento", "Rastreamento (Correios)"]]
 
+const ERRO_MENSAGENS: Record<string, string> = {
+  LISTAGEM_FALHOU_REPETIDA: "O portal do Detran respondeu \"erro ao listar processos\" duas vezes. Isso não comprova que não há processo: tente novamente mais tarde ou confira no site do Detran.",
+  CAPTCHA_REJEITADO: "O Detran recusou a verificação anti-robô. Tente novamente.",
+  IDENTIDADE_NAO_CONFIRMADA: "Nada consta, mas a pontuação não confirmou que CPF/CNH/datas existem no Detran. Confira os dados e refaça a consulta antes de concluir que não há processo.",
+  DADOS_REJEITADOS: "O Detran recusou os dados informados (CPF, CNH ou datas). Confira o cadastro.",
+  TIMEOUT: "O Detran demorou demais para responder. Tente novamente.",
+  DETRAN_INDISPONIVEL: "O portal do Detran está indisponível. Tente novamente mais tarde.",
+}
+
 function asRecords(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v)) : []
 }
@@ -118,6 +127,9 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
           <p key={key} className="break-words"><span className="font-medium">{key.replace(/_/g, " ")}:</span> {String(value ?? "-")}</p>
         ))}
       </div>
+      {processo.truncado === true ? (
+        <p role="note" className="text-xs font-medium text-amber-700">Atenção: o processo tem mais itens do que o limite de leitura do robô; infrações/andamentos abaixo podem estar incompletos.</p>
+      ) : null}
       {infracoes.length > 0 ? (
         <Disclosure title="Infrações do processo" count={infracoes.length} variant="processo">
           {infracoes.map((inf, index) => (
@@ -255,7 +267,10 @@ export function CnhConsultationHistory({ cpf, cnh, recolhivel = false }: { cpf: 
               {Array.isArray(item.processos) && item.processos.map((processo, processIndex) => (
                 <ProcessDetails key={processIndex} processo={processo} />
               ))}
-              {item.resultado === "erro" && item.erro_codigo ? <p className="text-xs text-slate-500">Código: {item.erro_codigo}</p> : null}
+              {(item.resultado === "erro" || item.resultado === "negativo") && item.erro_codigo ? (
+                <p className="text-xs text-slate-500">{ERRO_MENSAGENS[item.erro_codigo] ? `${ERRO_MENSAGENS[item.erro_codigo]} ` : ""}Código: {item.erro_codigo}</p>
+              ) : null}
+              {item.resultado === "positivo" ? <p className="text-xs text-slate-500">Processo encontrado não significa penalidade ativa: confira a situação do processo.</p> : null}
             </article>
           ))}
           {consultations.map((consultation, consultationIndex) => {

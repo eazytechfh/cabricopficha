@@ -38,9 +38,21 @@ Commits novos na branch (todos enviados e implantados no Coolify): nova tentativ
 - Diagnóstico temporário **removido** do código e do compose. `DETRAN_DIAGNOSTICO` ainda existe no Coolify (o token da API não tem permissão de apagar), mas é ignorada: remover pelo painel.
 - **Produção:** PR #1 mergeado na `main` (`140396d`); Vercel (`painel.cabricop.com.br`) usa `DETRAN_RPA_URL`/`DETRAN_API_TOKEN` do robô novo; rotas `/api/detran*` exigem sessão (401 sem login). A Contabo segue ativa como reversão (promover o deploy anterior na Vercel).
 
+## Verificação da Fase 1 (19/12/2026) — fatos observados
+
+- Servidor: `https://robo-detran.cabricop.com.br/health` 200; POST sem Bearer 401; Bearer com corpo vazio 400; HTTP puro redireciona (302) para HTTPS.
+- Job real (ficha 41350, autorizada, rodado contra o servidor implantado, consultor `validacao-fase1`): pontuação, cassação e suspensão `positivo` em ~517 s. Gravação conferida no Supabase: cassação 1 processo/2 infrações/3 andamentos; suspensão 1/4/11; `possui_*_ativa` = null. Gravado = apresentado.
+- **Defeito achado:** o CRM acompanhava o job por só 270 s (90 × 3 s) e desistia antes de o job terminar (~9 min). Corrigido em `lib/detran-job.ts` (janela de 21 min, tolera falhas de rede momentâneas), usado pela aba Consulta Detran e pela ficha.
+- **Regra de suspensão revista:** teste com identidade sintética (CPF válido fictício, inexistente no Detran) recebeu cassação `negativo` ("PROCESSO INEXISTENTE") e suspensão `negativo` pela regra antiga (erro de listagem repetido 2×), pontuação `erro RESULTADO_FALHOU`. Ou seja, a mesma mensagem aparece para quem nem existe na base: não prova "sem processo de suspensão". Agora o padrão é `erro` / `LISTAGEM_FALHOU_REPETIDA`; `DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO=true` restaura o comportamento antigo (inferência assumida). Linhas sintéticas apagadas do banco.
+- Cassação `negativo` significa "PROCESSO INEXISTENTE para estes dados"; dados incorretos também produzem isso.
+- Persistência: falha de gravação agora aparece (`persistencia: "falhou"`, job `erro`) e o CRM avisa que o resultado não foi gravado. Etapas com erro geram aviso (não mais "sucesso" genérico). Jobs travados são encerrados em `JOB_TIMEOUT_MINUTES` (20).
+- Limites de extração: 30 infrações, 60 andamentos, 160 caracteres por valor. Passam a sinalizar `truncado: true` (aviso na UI). Não afeta os dados da Fase 1 nos casos vistos (4 infrações, 11 andamentos).
+- **Estas mudanças (robô + CRM) estão só no working tree: não foram commitadas, publicadas nem implantadas.** O Coolify ainda roda o código anterior.
+- Fluxo pelo CRM logado (botão → job → histórico) **não** foi exercitado no navegador: exige sessão.
+
 ## Pendências
 
-1. Testar o botão no CRM logado (fluxo Next.js → robô → histórico). Não foi possível sem login.
+1. Testar o botão no CRM logado (fluxo Next.js → robô → histórico), após publicar estas mudanças. Não foi possível sem login.
 2. Apagar `DETRAN_DIAGNOSTICO` no painel do Coolify; apontar o app do Coolify para `main` depois do merge do PR com as últimas mudanças do robô.
 3. Monitorar as primeiras consultas e, estável, desativar a Contabo.
 4. Limpar linhas de teste do Supabase (`consultor_id = 'calibracao'` e ficha 41350), se desejado.

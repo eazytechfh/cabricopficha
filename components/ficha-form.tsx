@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Spinner } from "@/components/ui/spinner"
 import { CONSULTOR_OPTIONS, ESTADO_CIVIL_OPTIONS, INSTANCIA_MULTA_OPTIONS, INSTANCIA_PROCESSO_OPTIONS, ORIGEM_OPTIONS, SNE_OPTIONS, TIPO_PROCESSO_OPTIONS, formatOptionInitialCaps } from "@/lib/ficha-options"
 import { validarCPF } from "@/lib/cpf-utils"
+import { acompanharJobDetran } from "@/lib/detran-job"
 import { updateAddressFields } from "@/lib/address-fields"
 import type { FichaFormValues } from "@/lib/ficha-types"
 import { MULTI_ENTRY_SEPARATOR, normalizeAutoDetran, normalizeMultasProcessoLabels, parseCurrency, splitSerializedEntries } from "@/lib/ficha-utils"
@@ -511,26 +512,10 @@ export function FichaForm({
         throw new Error(data?.details || data?.message || "Não foi possível consultar o Detran.")
       }
 
-      let completed = false
-      for (let attempt = 0; attempt < 90; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 3000))
-        const progressResponse = await fetch(`/api/detran/jobs/${encodeURIComponent(data.job_id)}`, { cache: "no-store" })
-        const progress = (await progressResponse.json().catch(() => null)) as
-          | { status?: string; details?: string; etapas?: Record<string, { status?: string; resultado?: string }> }
-          | null
-        if (!progressResponse.ok) throw new Error(progress?.details || "Não foi possível acompanhar as consultas.")
-        const labels: Record<string, string> = { pontuacao: "Pontuação", cassacao: "Cassação", suspensao: "Suspensão" }
-        const stages = Object.entries(progress?.etapas || {}).map(([key, value]) => `${labels[key] || key}: ${value.resultado || value.status || "pendente"}`)
-        setAndamentoDetran(stages.join(" · ") || "Consultas em andamento...")
-        if (progress?.status === "concluido" || progress?.status === "erro") {
-          completed = true
-          if (progress.status === "erro") throw new Error(progress.details || "As consultas terminaram com erro.")
-          window.dispatchEvent(new Event("detran-consulta-concluida"))
-          toast.info("Consultas finalizadas. Confira os resultados no histórico.")
-          break
-        }
-      }
-      if (!completed) throw new Error("As consultas ainda estão em andamento. Consulte o histórico mais tarde.")
+      const resumo = await acompanharJobDetran(data.job_id, setAndamentoDetran)
+      window.dispatchEvent(new Event("detran-consulta-concluida"))
+      if (resumo.etapasComErro.length) toast.warning(`Consultas finalizadas, mas houve erro em: ${resumo.etapasComErro.join(", ")}. Erro não significa "nada consta"; confira o histórico.`)
+      else toast.info("Consultas finalizadas. Confira os resultados no histórico.")
     } catch (error) {
       const message = error instanceof Error ? error.message : "Não foi possível consultar o Detran."
       toast.error(message)
