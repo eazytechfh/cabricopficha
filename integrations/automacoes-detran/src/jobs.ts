@@ -4,7 +4,7 @@ import type { ConsultaInput, Etapa, Job } from "./types.js"
 import { consultarPontuacao, type PontuacaoDados } from "./pontuacao.js"
 import { consultarProcesso } from "./processos.js"
 import { persistir } from "./persist.js"
-import { log } from "./logger.js"
+import { comContexto, log } from "./logger.js"
 
 const jobs = new Map<string, Job>()
 const fila: string[] = []
@@ -49,6 +49,8 @@ function pump() {
 async function executar(job: Job) {
   const touch = () => { job.updated_at = new Date().toISOString() }
   job.status = "em_andamento"; touch()
+  const inicio = Date.now()
+  log("info", "job_iniciado", { job_id: job.job_id })
   let browser: Browser | undefined
   let dados: PontuacaoDados | undefined
   try {
@@ -58,18 +60,21 @@ async function executar(job: Job) {
       args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
     })
     // Etapas independentes: falha de uma nao afeta as outras.
-    const rodar = async (nome: "pontuacao" | "cassacao" | "suspensao", fn: () => Promise<Etapa>) => {
+    const rodar = (nome: "pontuacao" | "cassacao" | "suspensao", fn: () => Promise<Etapa>) => comContexto({ job_id: job.job_id, etapa: nome }, async () => {
       job.etapas[nome] = { status: "em_andamento" }; touch()
+      log("info", "etapa_iniciada")
+      const t0 = Date.now()
       try { job.etapas[nome] = await fn() }
       catch { job.etapas[nome] = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "ERRO_INESPERADO" } }
       touch()
-      log("info", "etapa_concluida", { job_id: job.job_id, etapa: nome, resultado: job.etapas[nome].resultado, erro_codigo: job.etapas[nome].erro_codigo })
-    }
+      log(job.etapas[nome].resultado === "erro" ? "warn" : "info", "etapa_concluida", { resultado: job.etapas[nome].resultado, erro_codigo: job.etapas[nome].erro_codigo, ms: Date.now() - t0 })
+    })
     await rodar("pontuacao", async () => { const r = await consultarPontuacao(browser!, job.input); dados = r.dados; return r.etapa })
     await rodar("cassacao", () => consultarProcesso("cassacao", browser!, job.input))
     await rodar("suspensao", () => consultarProcesso("suspensao", browser!, job.input))
     const persistido = await persistir(job, dados).catch(() => false)
     job.status = persistido ? "concluido" : "erro"
+    log(persistido ? "info" : "error", "job_finalizado", { job_id: job.job_id, status: job.status, ms: Date.now() - inicio })
     if (!persistido) log("error", "job_persistencia_falhou", { job_id: job.job_id })
   } catch (e) {
     for (const k of Object.keys(job.etapas) as Array<keyof Job["etapas"]>) {
