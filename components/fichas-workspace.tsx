@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps } from "react"
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeft, Bold, ChevronDown, Clock3, Eye, EyeOff, FileImage, FileText, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, Minus, Palette, Pencil, Plus, Redo2, RemoveFormatting, Settings, Tag, Trash2, Underline, Undo2, UserPlus } from "lucide-react"
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeft, Bold, ChevronDown, Clock3, Eye, EyeOff, FileImage, FileText, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, Minus, Palette, Pencil, Plus, Redo2, RemoveFormatting, ScrollText, Settings, Tag, Trash2, Underline, Undo2, UserPlus } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DetranConsultaTab } from "@/components/detran-consulta-tab"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -30,6 +30,7 @@ import { convertEmptyListItemToSpacer, normalizeDocumentListSpacing } from "@/li
 import type { DocumentEditorFormatCommand } from "@/lib/document-editor-formats"
 import { resolveCustomEditorHistory, type DocumentEditorHistoryEntry } from "@/lib/document-editor-history"
 import { getLatestLog, getTimelineLogs } from "@/lib/activity-log-client"
+import { SystemLogsDialog } from "@/components/system-logs-dialog"
 import { updateFicha } from "@/lib/fichaService"
 import { saveFichaWithPdfAndWebhook } from "@/lib/fichaCreateService"
 import { checkFichaDuplicates, deleteFicha, getFichaById, getFichas, mergeFichaClients } from "@/lib/fichas-api"
@@ -388,6 +389,7 @@ export default function FichasWorkspace() {
   const [templateVariablesOpen, setTemplateVariablesOpen] = useState(false)
   const [latestFichaLog, setLatestFichaLog] = useState<ActivityLogRecord | null>(null)
   const [latestTemplateLog, setLatestTemplateLog] = useState<ActivityLogRecord | null>(null)
+  const [logsOpen, setLogsOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [timelineLogs, setTimelineLogs] = useState<ActivityLogRecord[]>([])
   const [timelineLoading, setTimelineLoading] = useState(false)
@@ -1853,6 +1855,11 @@ export default function FichasWorkspace() {
                   <Clock3 className="h-4 w-4" />
                   Timeline
                 </Button>
+                <Button variant="secondary" onClick={() => setLogsOpen(true)}>
+                  <ScrollText className="h-4 w-4" />
+                  Logs
+                </Button>
+                <SystemLogsDialog open={logsOpen} onOpenChange={setLogsOpen} />
                 <Button variant="secondary" size="icon" aria-label="Configuracoes" onClick={() => void handleOpenSettings(true)}>
                   <Settings className="h-5 w-5" />
                 </Button>
