@@ -7,6 +7,8 @@ export type Consultor = {
   telefone: string
   nivelAcesso: AccessLevel
   ativo?: boolean
+  /** Recursos liberados para o usuario (definidos no servidor). */
+  recursos?: { consultaDetranAba?: boolean }
 }
 
 export type ConsultorSession = Consultor

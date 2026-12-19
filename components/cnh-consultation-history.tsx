@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { ChevronDown } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
@@ -59,8 +59,25 @@ function normalizeInfractions(value: unknown): Infraction[] {
     : []
 }
 
-/** Bloco que abre ao clicar (fechado por padrao). */
-function Disclosure({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+/** Quando verdadeiro, infracoes e andamentos aparecem em blocos que abrem ao clicar (recurso liberado so para alguns usuarios). */
+const RecolhivelContext = createContext(false)
+
+/** Bloco que abre ao clicar (fechado por padrao) ou, sem o recurso, o titulo + conteudo sempre abertos como antes. */
+function Disclosure({ title, count, variant, children }: { title: string; count: number; variant: "processo" | "lista"; children: ReactNode }) {
+  const recolhivel = useContext(RecolhivelContext)
+  if (!recolhivel) {
+    return variant === "processo" ? (
+      <div className="space-y-2">
+        <h5 className="text-xs font-bold uppercase tracking-wide text-[#214674]">{title} ({count})</h5>
+        {children}
+      </div>
+    ) : (
+      <div className="space-y-2">
+        <h4 className="text-sm font-bold uppercase tracking-wide text-[#214674]">{title}</h4>
+        {children}
+      </div>
+    )
+  }
   return (
     <Collapsible className="group/disclosure overflow-hidden rounded-md border border-slate-200">
       <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 bg-slate-50 px-3 py-2.5 text-left transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#214674]">
@@ -102,7 +119,7 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
         ))}
       </div>
       {infracoes.length > 0 ? (
-        <Disclosure title="Infrações do processo" count={infracoes.length}>
+        <Disclosure title="Infrações do processo" count={infracoes.length} variant="processo">
           {infracoes.map((inf, index) => (
             <div key={`${String(inf.numero_auto || "inf")}-${index}`} className="grid grid-cols-1 gap-x-4 gap-y-1 rounded border border-slate-200 bg-slate-50 p-2 sm:grid-cols-2 lg:grid-cols-4">
               {processInfractionFields.filter(([key]) => String(inf[key] ?? "").trim()).map(([key, label]) => (
@@ -113,7 +130,7 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
         </Disclosure>
       ) : null}
       {andamentos.length > 0 ? (
-        <Disclosure title="Andamentos" count={andamentos.length}>
+        <Disclosure title="Andamentos" count={andamentos.length} variant="processo">
           <ol className="space-y-2 border-l-2 border-slate-200 pl-3">
             {andamentos.map((and, index) => (
               <li key={index} className="break-words">
@@ -133,7 +150,7 @@ function ProcessDetails({ processo }: { processo: Record<string, unknown> }) {
 function InfractionList({ title, items }: { title: string; items: Infraction[] }) {
   if (items.length === 0) return null
   return (
-    <Disclosure title={title} count={items.length}>
+    <Disclosure title={title} count={items.length} variant="lista">
       <div className="space-y-3">
         {items.map((item, index) => (
           <div key={`${String(item.numero_auto || "infracao")}-${index}`} className="overflow-hidden rounded-md border border-slate-200">
@@ -168,7 +185,7 @@ function Status({ label, active }: { label: string; active: boolean | null }) {
   )
 }
 
-export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string }) {
+export function CnhConsultationHistory({ cpf, cnh, recolhivel = false }: { cpf: string; cnh: string; recolhivel?: boolean }) {
   const [consultations, setConsultations] = useState<Consultation[]>([])
   const [processConsultations, setProcessConsultations] = useState<ProcessConsultation[]>([])
   const [loading, setLoading] = useState(false)
@@ -218,6 +235,7 @@ export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string 
   if (!normalizedCpf || !normalizedCnh) return null
 
   return (
+    <RecolhivelContext.Provider value={recolhivel}>
     <section className="overflow-hidden border-x border-b border-slate-300 bg-white first:border-t">
       <h3 className="bg-[#214674] px-4 py-2 text-center text-sm font-bold uppercase tracking-wide text-white">Histórico de Consultas da CNH</h3>
       {loading ? <p className="px-4 py-5 text-center text-sm text-slate-500">Carregando consultas...</p> : null}
@@ -282,5 +300,6 @@ export function CnhConsultationHistory({ cpf, cnh }: { cpf: string; cnh: string 
         </div>
       ) : null}
     </section>
+    </RecolhivelContext.Provider>
   )
 }

@@ -243,7 +243,7 @@ export function DetranConsultaTab() {
         </CardContent>
       </Card>
 
-      <CnhConsultationHistory cpf={cpf} cnh={cnh} />
+      <CnhConsultationHistory cpf={cpf} cnh={cnh} recolhivel />
     </div>
   )
 }

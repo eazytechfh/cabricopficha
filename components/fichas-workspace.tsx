@@ -548,6 +548,7 @@ export default function FichasWorkspace() {
 
   const isAdmin = hasAdminAccess(consultor)
   const isAndamento = consultor?.nivelAcesso === "andamento"
+  const podeAbaDetran = !isAndamento && consultor?.recursos?.consultaDetranAba === true
 
   useEffect(() => {
     if (isAndamento && activeTab !== "consultar") {
@@ -1475,6 +1476,7 @@ export default function FichasWorkspace() {
 
   const handleTabChange = (value: string) => {
     const nextTab = value as WorkspaceTab
+    if (nextTab === "detran" && !podeAbaDetran) return
 
     if (activeTab !== "consultar" && nextTab === "consultar") {
       resetConsulta()
@@ -2286,16 +2288,17 @@ export default function FichasWorkspace() {
 
       <main className="max-w-6xl mx-auto px-4 py-8">
         <Tabs value={isAndamento ? "consultar" : activeTab} onValueChange={handleTabChange} className="space-y-6">
-          <TabsList className={`grid w-full ${isAndamento ? "grid-cols-1" : "grid-cols-3"}`}>
+          <TabsList className={`grid w-full ${isAndamento ? "grid-cols-1" : podeAbaDetran ? "grid-cols-3" : "grid-cols-2"}`}>
             {!isAndamento ? <TabsTrigger value="cadastrar">Cadastrar Ficha</TabsTrigger> : null}
             <TabsTrigger value="consultar">Consulta de Ficha</TabsTrigger>
-            {!isAndamento ? <TabsTrigger value="detran">Consulta Detran</TabsTrigger> : null}
+            {podeAbaDetran ? <TabsTrigger value="detran">Consulta Detran</TabsTrigger> : null}
           </TabsList>
 
           {!isAndamento ? (
             <TabsContent value="cadastrar" className="space-y-4" ref={cadastroTopRef}>
               {createMessage && <p className="text-sm text-primary font-medium">{createMessage}</p>}
               <FichaForm
+                ocultarConsultaDetran={podeAbaDetran}
                 values={createValues}
                 onChange={setCreateValues}
                 onSubmit={handleCreate}
@@ -2309,7 +2312,7 @@ export default function FichasWorkspace() {
             </TabsContent>
           ) : null}
 
-          {!isAndamento ? (
+          {podeAbaDetran ? (
             <TabsContent value="detran" className="space-y-6">
               <DetranConsultaTab />
             </TabsContent>
@@ -2572,6 +2575,7 @@ export default function FichasWorkspace() {
                     <>
                       {editMessage && <p className="text-sm text-primary font-medium">{editMessage}</p>}
                       <FichaForm
+                        ocultarConsultaDetran={podeAbaDetran}
                         values={editValues}
                         onChange={setEditValues}
                         onSubmit={handleUpdate}

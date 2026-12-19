@@ -19,6 +19,7 @@ import type { FichaFormValues } from "@/lib/ficha-types"
 import { MULTI_ENTRY_SEPARATOR, normalizeAutoDetran, normalizeMultasProcessoLabels, parseCurrency, splitSerializedEntries } from "@/lib/ficha-utils"
 import { appendPaymentEntry, formatPaymentAmount, parsePaymentEntries, reconcilePaymentValues, serializePaymentEntries, validatePaymentEntries, type PaymentEntry } from "@/lib/payment-details"
 import { Calendar, User, CreditCard, FileText, AlertCircle, ChevronDown, Plus, X } from "lucide-react"
+import { toast } from "sonner"
 
 type MultaBlock = {
   instanciaMulta: string
@@ -303,6 +304,8 @@ type FichaFormProps = {
   requiredFields?: Array<keyof FichaFormValues>
   identifierPreview?: string
   visibleSections?: FichaFormSection[]
+  /** Usuarios com a aba "Consulta Detran" fazem a consulta la; o botao sai do formulario. */
+  ocultarConsultaDetran?: boolean
 }
 
 type FichaFormSection = "contract" | "client" | "payment" | "additional" | "processes" | "otherServices" | "fines" | "notes"
@@ -356,12 +359,16 @@ export function FichaForm({
   requiredFields = [],
   identifierPreview,
   visibleSections,
+  ocultarConsultaDetran = false,
 }: FichaFormProps) {
   const lastFetchedCepRef = useRef("")
   const [cepLookupMessage, setCepLookupMessage] = useState("")
   const [cepLookupLoading, setCepLookupLoading] = useState(false)
   const [cnhNumero, setCnhNumero] = useState("")
   const [telefoneInput, setTelefoneInput] = useState("")
+  const [consultandoDetran, setConsultandoDetran] = useState(false)
+  const [andamentoDetran, setAndamentoDetran] = useState("")
+  const [pgu, setPgu] = useState(false)
 
   useEffect(() => {
     const { numero } = parseCnhParts(values.cnh)
@@ -466,6 +473,71 @@ export function FichaForm({
     const normalizedNumero = numero.trim()
 
     setField("cnh", normalizedNumero)
+  }
+
+  async function executarConsultaDetran() {
+    const cpf = values.cpfCnpj.replace(/\D/g, "")
+    const cnh = cnhNumero.replace(/\D/g, "")
+    const dataNascimento = values.dataNascimento
+    const dataPrimeiraCnh = values.dataPrimeiraCnh
+
+    if (cpf.length !== 11 || !cnh || !dataNascimento || !dataPrimeiraCnh) {
+      toast.error("Preencha CPF, CNH, data de nascimento e data da primeira habilitação antes de consultar o Detran.")
+      return
+    }
+
+    setConsultandoDetran(true)
+    setAndamentoDetran("Iniciando consultas...")
+
+    try {
+      const response = await fetch("/api/detran", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cpf,
+          cnh,
+          data_nascimento: dataNascimento,
+          data_primeira_cnh: dataPrimeiraCnh,
+          uf: values.uf.trim().toUpperCase() || "RJ",
+          eh_pgu: pgu ? "S" : "N",
+          consultor_id: values.nomeConsultor,
+        }),
+      })
+      const data = (await response.json().catch(() => null)) as
+        | { status?: string; details?: string; message?: string; job_id?: string }
+        | null
+
+      if (!response.ok || !data?.job_id) {
+        throw new Error(data?.details || data?.message || "Não foi possível consultar o Detran.")
+      }
+
+      let completed = false
+      for (let attempt = 0; attempt < 90; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+        const progressResponse = await fetch(`/api/detran/jobs/${encodeURIComponent(data.job_id)}`, { cache: "no-store" })
+        const progress = (await progressResponse.json().catch(() => null)) as
+          | { status?: string; details?: string; etapas?: Record<string, { status?: string; resultado?: string }> }
+          | null
+        if (!progressResponse.ok) throw new Error(progress?.details || "Não foi possível acompanhar as consultas.")
+        const labels: Record<string, string> = { pontuacao: "Pontuação", cassacao: "Cassação", suspensao: "Suspensão" }
+        const stages = Object.entries(progress?.etapas || {}).map(([key, value]) => `${labels[key] || key}: ${value.resultado || value.status || "pendente"}`)
+        setAndamentoDetran(stages.join(" · ") || "Consultas em andamento...")
+        if (progress?.status === "concluido" || progress?.status === "erro") {
+          completed = true
+          if (progress.status === "erro") throw new Error(progress.details || "As consultas terminaram com erro.")
+          window.dispatchEvent(new Event("detran-consulta-concluida"))
+          toast.info("Consultas finalizadas. Confira os resultados no histórico.")
+          break
+        }
+      }
+      if (!completed) throw new Error("As consultas ainda estão em andamento. Consulte o histórico mais tarde.")
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível consultar o Detran."
+      toast.error(message)
+    } finally {
+      setConsultandoDetran(false)
+      setAndamentoDetran("")
+    }
   }
 
   const fieldDisabled = readOnly || loading
@@ -956,7 +1028,7 @@ export function FichaForm({
               />
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className={`grid grid-cols-1 gap-4 ${ocultarConsultaDetran ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
             <div className="space-y-2">
               <Label htmlFor="cpfCnpj">CPF/CNPJ{requiredFields.includes("cpfCnpj") ? " *" : ""}</Label>
               <Input
@@ -986,6 +1058,41 @@ export function FichaForm({
                 disabled={fieldDisabled}
               />
             </div>
+            {!ocultarConsultaDetran ? (
+            <div className="space-y-2">
+              <Label className="invisible">Detran</Label>
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => void executarConsultaDetran()}
+                disabled={fieldDisabled || consultandoDetran}
+              >
+                {consultandoDetran ? (
+                  <>
+                    <Spinner className="w-4 h-4 mr-2" />
+                    Consultando Detran...
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-4 h-4 mr-2" />
+                    Consultar Histórico no Detran
+                  </>
+                )}
+              </Button>
+              {andamentoDetran ? <p role="status" className="mt-1 text-xs text-slate-600">{andamentoDetran}</p> : null}
+              <div className="flex items-center gap-2 mt-2">
+                <Checkbox
+                  id="pgu"
+                  checked={pgu}
+                  onCheckedChange={(checked) => setPgu(checked === true)}
+                  disabled={fieldDisabled || consultandoDetran}
+                />
+                <Label htmlFor="pgu" className="cursor-pointer">
+                  PGU
+                </Label>
+              </div>
+            </div>
+            ) : null}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {renderDateInput("dataNascimento", "Data de Nascimento")}
