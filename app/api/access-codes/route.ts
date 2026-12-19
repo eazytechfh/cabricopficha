@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { accessErrorStatus, requireAdminSession, createAccessCode, getAccessCodes } from "@/lib/server-access"
+import { contaOcultaParaOutros } from "@/lib/server-recursos"
 import type { AccessCodeRecord } from "@/lib/ficha-types"
 
 function normalizeAccessLevel(value: AccessCodeRecord["nivelAcesso"] | undefined): AccessCodeRecord["nivelAcesso"] {
@@ -21,10 +22,10 @@ export async function POST(request: Request) {
       }
     }
 
-    await requireAdminSession()
+    const session = await requireAdminSession()
 
     if (payload.action === "list") {
-      const users = await getAccessCodes()
+      const users = (await getAccessCodes()).filter((user) => !contaOcultaParaOutros(user.email, session.email))
       return NextResponse.json({ users })
     }
 
