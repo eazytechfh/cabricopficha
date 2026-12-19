@@ -13,6 +13,9 @@ services:
       JOB_CONCURRENCY: ${JOB_CONCURRENCY:-1}
       JOB_TTL_MINUTES: ${JOB_TTL_MINUTES:-60}
       MAX_QUEUE: ${MAX_QUEUE:-50}
+      JOB_TIMEOUT_MINUTES: ${JOB_TIMEOUT_MINUTES:-20}
+      # Opt-in (padrao desligado): trata "erro ao listar processos" repetido como negativo. Nao comprovado pelo Detran.
+      DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO: ${DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO:-}
     expose:
       - "8080"
     shm_size: "1gb"

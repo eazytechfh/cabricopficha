@@ -36,7 +36,7 @@ export async function persistir(job: Job, dados?: PontuacaoDados): Promise<boole
   const linhas = (["cassacao", "suspensao"] as const).map((tipo) => ({
     cpf_condutor: input.cpf, cnh_condutor: input.cnh, consultor_id: input.consultor_id,
     tipo, resultado: etapas[tipo].resultado ?? "erro",
-    processos: etapas[tipo].processos ?? [], erro_codigo: etapas[tipo].erro_codigo ?? null,
+    processos: etapas[tipo].processos ?? [], erro_codigo: etapas[tipo].erro_codigo ?? etapas[tipo].aviso ?? null,
   }))
   const { error } = await sb.from("historico_processos_cnh").insert(linhas)
   if (error) { ok = false; log("error", "persist_processos_falhou", { job_id: job.job_id, code: error.code }) }

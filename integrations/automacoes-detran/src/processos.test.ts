@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { classificarResposta, formatarData, URLS, type Snapshot } from "./processos.js"
+import { adaptadores, classificarResposta, consultarProcesso, extrairDetalhe, formatarData, URLS, type Snapshot } from "./processos.js"
 
 // Snapshots SINTETICOS: a estrutura real da resposta oficial nao foi confirmada.
 const base: Snapshot = { formPresente: false, marcadorNegativo: false, alertas: [], tabelas: [] }
@@ -99,4 +99,43 @@ test("cassacao: PROCESSO INEXISTENTE e negativo; com processo e conflito", () =>
 test("suspensao: erro ao listar processos e erro ate confirmar (nunca negativo direto)", () => {
   const r = classificarResposta({ ...base, formPresente: true, alertas: ["× Atenção! Ocorreu um erro ao tentar listar processos de suspensão."] })
   assert.deepEqual([r.resultado, r.erro_codigo], ["erro", "LISTAGEM_FALHOU"])
+})
+
+test("detalhe: marca truncado quando infracoes passam do limite de extracao", () => {
+  const cab = ["Auto de Infração", "Placa"]
+  const linhas = Array.from({ length: 31 }, (_, i) => [`A${1000 + i}`, "ABC1D23"])
+  const d = extrairDetalhe([{ titulo: "Infrações do Processo", tabelas: [{ cab, linhas }] }])
+  assert.equal(d.infracoes?.length, 30)
+  assert.equal(d.truncado, true)
+  const ok = extrairDetalhe([{ titulo: "Infrações do Processo", tabelas: [{ cab, linhas: linhas.slice(0, 5) }] }])
+  assert.equal(ok.truncado, undefined)
+})
+
+const entrada = { cpf: "00000000000", cnh: "00000000000", data_nascimento: "1980-01-01", data_primeira_cnh: "2000-01-01", uf: "RJ", eh_pgu: false, consultor_id: null }
+const falha = { status: "concluida" as const, resultado: "erro" as const, encontrado: null, erro_codigo: "LISTAGEM_FALHOU" }
+
+test("suspensao: listagem falha duas vezes continua erro (LISTAGEM_FALHOU_REPETIDA), sem opt-in", async () => {
+  const original = adaptadores.suspensao
+  delete process.env.DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO
+  let chamadas = 0
+  adaptadores.suspensao = async () => { chamadas++; return falha }
+  try {
+    const r = await consultarProcesso("suspensao", {} as never, entrada)
+    assert.deepEqual([r.resultado, r.encontrado, r.erro_codigo], ["erro", null, "LISTAGEM_FALHOU_REPETIDA"])
+    assert.equal(chamadas, 2)
+  } finally { adaptadores.suspensao = original }
+})
+
+test("suspensao: so vira negativo com opt-in explicito; segunda resposta diferente prevalece", async () => {
+  const original = adaptadores.suspensao
+  process.env.DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO = "true"
+  try {
+    adaptadores.suspensao = async () => falha
+    const neg = await consultarProcesso("suspensao", {} as never, entrada)
+    assert.deepEqual([neg.resultado, neg.encontrado], ["negativo", false])
+    let n = 0
+    adaptadores.suspensao = async () => (++n === 1 ? falha : { status: "concluida", resultado: "positivo", encontrado: true, processos: [{ numero_processo: "123456" }] })
+    const pos = await consultarProcesso("suspensao", {} as never, entrada)
+    assert.equal(pos.resultado, "positivo")
+  } finally { adaptadores.suspensao = original; delete process.env.DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO }
 })

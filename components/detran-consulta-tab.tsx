@@ -11,12 +11,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { CnhConsultationHistory } from "@/components/cnh-consultation-history"
+import { DetranJobsAtivos } from "@/components/detran-jobs-ativos"
 import { validarCPF } from "@/lib/cpf-utils"
+import { acompanharJobDetran } from "@/lib/detran-job"
 import type { FichaListItem, FichaRecord } from "@/lib/ficha-types"
-
-const STAGE_LABELS: Record<string, string> = { pontuacao: "Pontuação", cassacao: "Cassação", suspensao: "Suspensão" }
-const RESULT_LABELS: Record<string, string> = { positivo: "encontrado", negativo: "nada consta", erro: "erro" }
-const STATUS_LABELS: Record<string, string> = { pendente: "aguardando", em_andamento: "consultando" }
 
 /** "12345678901 / AB" -> "12345678901" (a CNH da ficha pode vir com a categoria). */
 function cnhDigits(value: string) {
@@ -113,28 +111,10 @@ export function DetranConsultaTab() {
         throw new Error(data?.details || data?.message || "Não foi possível consultar o Detran.")
       }
 
-      let concluido = false
-      for (let tentativa = 0; tentativa < 90; tentativa += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 3000))
-        const progressResponse = await fetch(`/api/detran/jobs/${encodeURIComponent(data.job_id)}`, { cache: "no-store" })
-        const progress = (await progressResponse.json().catch(() => null)) as
-          | { status?: string; details?: string; etapas?: Record<string, { status?: string; resultado?: string }> }
-          | null
-        if (!progressResponse.ok) throw new Error(progress?.details || "Não foi possível acompanhar as consultas.")
-        const etapas = Object.entries(progress?.etapas || {}).map(([chave, etapa]) => {
-          const estado = etapa.resultado ? RESULT_LABELS[etapa.resultado] || etapa.resultado : STATUS_LABELS[etapa.status || ""] || "aguardando"
-          return `${STAGE_LABELS[chave] || chave}: ${estado}`
-        })
-        setAndamento(etapas.join(" · ") || "Consultas em andamento...")
-        if (progress?.status === "concluido" || progress?.status === "erro") {
-          concluido = true
-          if (progress.status === "erro") throw new Error(progress.details || "As consultas terminaram com erro.")
-          window.dispatchEvent(new Event("detran-consulta-concluida"))
-          toast.success("Consultas finalizadas. Confira os resultados abaixo.")
-          break
-        }
-      }
-      if (!concluido) throw new Error("As consultas ainda estão em andamento. Consulte o histórico mais tarde.")
+      const resumo = await acompanharJobDetran(data.job_id, setAndamento)
+      window.dispatchEvent(new Event("detran-consulta-concluida"))
+      if (resumo.etapasComErro.length) toast.warning(`Consultas finalizadas, mas houve erro em: ${resumo.etapasComErro.join(", ")}. Erro não significa "nada consta"; confira o histórico.`)
+      else toast.success("Consultas finalizadas. Confira os resultados abaixo.")
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível consultar o Detran.")
     } finally {
@@ -145,6 +125,7 @@ export function DetranConsultaTab() {
 
   return (
     <div className="space-y-6">
+      <DetranJobsAtivos />
       <Card className="border-l-4 border-l-primary shadow-md">
         <CardHeader>
           <CardTitle>Consulta Detran</CardTitle>

@@ -1,7 +1,7 @@
 import express from "express"
 import { timingSafeEqual, createHash } from "node:crypto"
 import { parseInput } from "./src/validate.js"
-import { criarJob, filaCheia, obterJob, stats, visaoPublica } from "./src/jobs.js"
+import { criarJob, filaCheia, listarAtivos, obterJob, stats, visaoPublica } from "./src/jobs.js"
 import { log } from "./src/logger.js"
 
 const TOKEN = process.env.DETRAN_API_TOKEN
@@ -42,6 +42,8 @@ app.post("/v1/consultas", (req, res) => {
   log("info", "job_criado", { job_id: job.job_id })
   res.status(202).json({ job_id: job.job_id })
 })
+
+app.get("/v1/consultas", (_req, res) => res.json({ ativos: listarAtivos() }))
 
 app.get("/v1/consultas/:job_id", (req, res) => {
   const job = obterJob(req.params.job_id)
