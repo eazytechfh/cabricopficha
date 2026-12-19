@@ -3,7 +3,11 @@ import { AccessError, accessErrorStatus, requireSession } from '@/lib/server-acc
 
 /** Consultas Detran em fila/andamento no robo (rodam em segundo plano, independente da pagina aberta). */
 export async function GET() {
-  try { await requireSession() } catch (error) {
+  try {
+    const session = await requireSession()
+    // Painel de consultas em segundo plano: recurso restrito aos e-mails de DETRAN_ABA_EMAILS (mesma regra da aba).
+    if (session.recursos?.consultaDetranAba !== true) return NextResponse.json({ status: 'erro', details: 'Recurso não liberado.' }, { status: 403 })
+  } catch (error) {
     return NextResponse.json({ status: 'erro', details: error instanceof AccessError ? error.message : 'Sessão inválida.' }, { status: accessErrorStatus(error) })
   }
   const baseUrl = process.env.DETRAN_RPA_URL
