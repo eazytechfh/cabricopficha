@@ -106,7 +106,7 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
     t = Date.now()
     await page.click("input.btn-primary[value='Consultar']")
     fase = "RESULTADO"
-    await page.waitForSelector("table", { timeout: 25000 })
+    await page.waitForSelector("table", { timeout: 90000 })
     log("info", "resposta_recebida", { site: "pontuacao", ms: Date.now() - t })
 
     const tabelas = (await page.evaluate(() => Array.from(document.querySelectorAll("table")).map((t) =>
