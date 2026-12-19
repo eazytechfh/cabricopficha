@@ -5,6 +5,7 @@ Servico Node/Puppeteer (Chromium) para consultas Detran-RJ. Deploy via Coolify (
 ## API (Bearer `DETRAN_API_TOKEN`, exceto /health)
 - `GET /health` -> `{status, fila, ativos}`
 - `POST /v1/consultas` `{cpf, cnh, data_nascimento, data_primeira_cnh, uf, eh_pgu, consultor_id}` -> `202 {job_id}` (400 dados invalidos, 429 fila cheia)
+- `GET /v1/consultas` -> `{ativos:[{job_id,status,created_at,consultor_id,rotulo(CPF mascarado),etapas}]}` (em_fila/em_andamento)
 - `GET /v1/consultas/:job_id` -> `{job_id, status: em_fila|em_andamento|concluido|erro, etapas:{pontuacao,cassacao,suspensao}, created_at, updated_at}`
   - etapa: `{status: pendente|em_andamento|concluida, resultado: positivo|negativo|erro, encontrado: true|false|null, processos?, erro_codigo?}`; `persistencia?: ok|falhou` no job
   - `erro` => `encontrado: null`. Erro nunca vira negativo. CPF/CNH nunca sao retornados nem logados.
@@ -28,7 +29,7 @@ Adaptadores independentes (cada um solve seu proprio reCAPTCHA via 2captcha):
 - Estrutura real da resposta ja observada em consultas reais: paineis "Dados do Processo", "Infracoes do Processo" e "ANDAMENTOS"; cassacao sem processo = alerta oficial "PROCESSO INEXISTENTE".
 - **Suspensao sem processo**: o portal responde "Ocorreu um erro ao tentar listar processos de suspensao". Isso NAO e prova de ausencia de processo (mesma mensagem pode ocorrer por indisponibilidade/dados nao localizados). Apos 2 tentativas com token novo a etapa fica `erro` / `LISTAGEM_FALHOU_REPETIDA`. So vira `negativo` com opt-in `DETRAN_SUSPENSAO_LISTAGEM_FALHOU_COMO_NEGATIVO=true` (inferencia assumida pela operacao).
 - Limites de extracao: ate 30 infracoes e 60 andamentos por processo, 160 caracteres por valor. Se houver mais itens, o processo recebe `truncado: true` (a UI avisa).
-- Jobs: ~9 min no total (pontuacao ~5 min, cada processo ~3 min, dominado pelo 2Captcha). `JOB_TIMEOUT_MINUTES` (20) encerra jobs travados com `TIMEOUT_JOB`. Fila em memoria: reiniciar o contêiner perde jobs em andamento.
+- Jobs: as 3 etapas rodam em paralelo (~3 min no total, dominado pelo 2Captcha; antes ~9 min em sequencia). Se a pontuacao falhar, negativos de cassacao/suspensao levam `aviso: IDENTIDADE_NAO_CONFIRMADA`. `JOB_TIMEOUT_MINUTES` (20) encerra jobs travados com `TIMEOUT_JOB`. Fila em memoria: reiniciar o contêiner perde jobs em andamento.
 - `GET /v1/consultas/:id` traz `persistencia: "ok"|"falhou"`; falha de gravacao => `status: "erro"`, nunca "concluido".
 - Pontuacao negativa: tabela oficial "Infracoes Pontuaveis" zerada e nenhuma infracao pontuavel (ou `DETRAN_PONTUACAO_NEGATIVO_TEXT`).
 
