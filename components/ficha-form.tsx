@@ -304,6 +304,8 @@ type FichaFormProps = {
   requiredFields?: Array<keyof FichaFormValues>
   identifierPreview?: string
   visibleSections?: FichaFormSection[]
+  /** Usuarios com a aba "Consulta Detran" fazem a consulta la; o botao sai do formulario. */
+  ocultarConsultaDetran?: boolean
 }
 
 type FichaFormSection = "contract" | "client" | "payment" | "additional" | "processes" | "otherServices" | "fines" | "notes"
@@ -357,6 +359,7 @@ export function FichaForm({
   requiredFields = [],
   identifierPreview,
   visibleSections,
+  ocultarConsultaDetran = false,
 }: FichaFormProps) {
   const lastFetchedCepRef = useRef("")
   const [cepLookupMessage, setCepLookupMessage] = useState("")
@@ -1025,7 +1028,7 @@ export function FichaForm({
               />
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className={`grid grid-cols-1 gap-4 ${ocultarConsultaDetran ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
             <div className="space-y-2">
               <Label htmlFor="cpfCnpj">CPF/CNPJ{requiredFields.includes("cpfCnpj") ? " *" : ""}</Label>
               <Input
@@ -1055,6 +1058,7 @@ export function FichaForm({
                 disabled={fieldDisabled}
               />
             </div>
+            {!ocultarConsultaDetran ? (
             <div className="space-y-2">
               <Label className="invisible">Detran</Label>
               <Button
@@ -1088,6 +1092,7 @@ export function FichaForm({
                 </Label>
               </div>
             </div>
+            ) : null}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {renderDateInput("dataNascimento", "Data de Nascimento")}

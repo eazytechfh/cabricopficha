@@ -1,4 +1,5 @@
 import type { AccessCodeRecord, ConsultorSession } from "@/lib/ficha-types"
+import { consultaDetranAbaHabilitada } from "@/lib/server-recursos"
 import { cookies } from "next/headers"
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -107,6 +108,7 @@ function mapConsultorSession(record: UserProfileApiRecord): ConsultorSession {
     telefone: String(record.telefone ?? ""),
     nivelAcesso: String(record.nivel_acesso ?? "consultor") as ConsultorSession["nivelAcesso"],
     ativo: Boolean(record.ativo ?? true),
+    recursos: { consultaDetranAba: consultaDetranAbaHabilitada(String(record.email ?? "")) },
   }
 }
 
