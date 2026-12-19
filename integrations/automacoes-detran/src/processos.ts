@@ -1,6 +1,7 @@
 import type { Browser, Page } from "puppeteer-core"
 import * as TwoCaptcha from "2captcha"
 import type { ConsultaInput, Etapa } from "./types.js"
+import { log } from "./logger.js"
 
 // Acompanhamento de processo administrativo (suspensao / cassacao) do GAIDE Web (Detran-RJ).
 // Formularios oficiais (confirmados por inspecao do HTML em 2026-12-18):
@@ -218,34 +219,47 @@ async function consultarSite(tipo: TipoProcesso, browser: Browser, input: Consul
 
   const url = URLS[tipo]
   let page: Page | undefined
+  let passo = "captcha"
   try {
     const solver = new (TwoCaptcha as any).Solver(apiKey)
+    log("info", "captcha_solicitado", { site: tipo })
+    let t = Date.now()
     const captcha = await solver.recaptcha(SITE_KEY, url)
+    log("info", "captcha_resolvido", { site: tipo, ms: Date.now() - t })
+    passo = "abrir_site"; t = Date.now()
     page = await browser.newPage()
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 })
     await page.waitForSelector("#cpf", { timeout: 15000 })
+    log("info", "site_aberto", { site: tipo, pagina: url.replace(/^https?:\/\/[^/]+/, ""), ms: Date.now() - t })
     // Valores definidos direto (datepicker bootstrap so aceita dd/mm/yyyy e mascaras usam eventos legados).
     await page.evaluate(`((v) => {
       for (const [id, val] of Object.entries(v)) { const el = document.getElementById(id); if (el) { el.value = val; el.dispatchEvent(new Event("change", { bubbles: true })) } }
       const t = document.getElementById("g-recaptcha-response") || document.querySelector("textarea[name='g-recaptcha-response']")
       if (t) { t.innerHTML = v.__token; t.value = v.__token }
     })(${JSON.stringify({ cpf: input.cpf, cnh: input.cnh, dataNascimento: nasc, dataPrimeiraHabilitacao: prim, __token: captcha.data })})`)
+    passo = "enviar_formulario"; t = Date.now()
+    log("info", "formulario_enviado", { site: tipo })
     await Promise.all([
       page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 30000 }),
       page.click("button[name='nameConsultar']"),
     ])
+    passo = "ler_resposta"
     const snap = await capturar(page, (process.env[NEGATIVO_ENV[tipo]] || "").trim())
     const cpfFormatado = input.cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4")
     const c = classificarResposta(snap, [input.cpf, cpfFormatado, input.cnh, input.data_nascimento, input.data_primeira_cnh, nasc, prim])
+    const p0 = c.processos?.[0] as { infracoes?: unknown[]; andamentos?: unknown[] } | undefined
+    log(c.resultado === "erro" ? "warn" : "info", "resposta_recebida", {
+      site: tipo, ms: Date.now() - t, resultado: c.resultado, erro_codigo: c.erro_codigo,
+      infracoes: p0?.infracoes?.length, andamentos: p0?.andamentos?.length,
+    })
     if (c.resultado === "positivo") return { status: "concluida", resultado: "positivo", encontrado: true, processos: c.processos }
     if (c.resultado === "negativo") return { status: "concluida", resultado: "negativo", encontrado: false, processos: [] }
     return erro(c.erro_codigo ?? "RESPOSTA_NAO_CLASSIFICAVEL")
   } catch (e) {
     const m = e instanceof Error ? e.message : ""
-    if (/timeout/i.test(m)) return erro("TIMEOUT")
-    if (/captcha/i.test(m)) return erro("CAPTCHA_FALHOU")
-    if (/net::|ECONN|ENOTFOUND/i.test(m)) return erro("DETRAN_INDISPONIVEL")
-    return erro("ERRO_INESPERADO")
+    const codigo = /timeout/i.test(m) ? "TIMEOUT" : /captcha/i.test(m) ? "CAPTCHA_FALHOU" : /net::|ECONN|ENOTFOUND/i.test(m) ? "DETRAN_INDISPONIVEL" : "ERRO_INESPERADO"
+    log("warn", "passo_falhou", { site: tipo, passo, erro_codigo: codigo })
+    return erro(codigo)
   } finally {
     await page?.close().catch(() => undefined)
   }
@@ -262,6 +276,7 @@ export const adaptadores: Record<TipoProcesso, Adaptador> = {
 async function comCaptchaRetry(tipo: TipoProcesso, browser: Browser, input: ConsultaInput): Promise<Etapa> {
   let etapa = await adaptadores[tipo](browser, input)
   for (let i = 1; i < 3 && etapa.resultado === "erro" && /^CAPTCHA_/.test(etapa.erro_codigo ?? "") && etapa.erro_codigo !== "CAPTCHA_NAO_CONFIGURADO"; i++) {
+    log("warn", "nova_tentativa", { site: tipo, tentativa: i + 1, motivo: etapa.erro_codigo })
     etapa = await adaptadores[tipo](browser, input)
   }
   return etapa
@@ -272,6 +287,7 @@ export async function consultarProcesso(tipo: TipoProcesso, browser: Browser, in
     let etapa = await comCaptchaRetry(tipo, browser, input)
     // "Erro ao listar processos" so e tratado como "sem processo" se repetir com token novo (nunca por falha unica).
     if (etapa.resultado === "erro" && etapa.erro_codigo === "LISTAGEM_FALHOU") {
+      log("info", "confirmando_sem_processo", { site: tipo })
       const segunda = await comCaptchaRetry(tipo, browser, input)
       etapa = segunda.erro_codigo === "LISTAGEM_FALHOU" ? { status: "concluida", resultado: "negativo", encontrado: false, processos: [] } : segunda
     }

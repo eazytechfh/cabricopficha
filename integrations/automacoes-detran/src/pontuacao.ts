@@ -1,6 +1,7 @@
 import type { Browser, Page } from "puppeteer-core"
 import * as TwoCaptcha from "2captcha"
 import type { ConsultaInput, Etapa } from "./types.js"
+import { log } from "./logger.js"
 
 // Seletores/URL herdados do robo anterior em producao. Nao foi possivel reconfirmar
 // contra a pagina oficial (conexao recusada em 2026-12-18); revalidar antes do go-live.
@@ -18,6 +19,8 @@ export type PontuacaoSaida = { etapa: Etapa; dados?: PontuacaoDados }
 // Desde 2026 o Detran abre os detalhes por POST do formulario #formDetalheDaConsulta (cpf/cnh/uf/pgu ocultos);
 // GET direto na URL cai em "portal em manutencao". O POST e feito dentro da pagina de resultado (mesma sessao).
 async function extract(page: Page, path: string): Promise<Record<string, string>[]> {
+  const t0 = Date.now()
+  log("info", "abrindo_detalhe", { site: "pontuacao", lista: path })
   await page.addScriptTag({ content: "globalThis.__name = function(v){return v};" })
   const r = (await page.evaluate(`(async () => {
     const form = document.getElementById("formDetalheDaConsulta")
@@ -51,6 +54,7 @@ async function extract(page: Page, path: string): Promise<Record<string, string>
     return { itens }
   })()`)) as { erro?: string; status?: number; texto?: string; itens?: Record<string, string>[] }
   if (r.erro) throw new Error(`${r.erro} status=${r.status ?? "-"} ${r.texto ?? ""}`)
+  log("info", "infracoes_lidas", { site: "pontuacao", lista: path, qtd: r.itens?.length ?? 0, ms: Date.now() - t0 })
   return r.itens ?? []
 }
 
@@ -58,6 +62,7 @@ async function extract(page: Page, path: string): Promise<Record<string, string>
 export async function consultarPontuacao(browser: Browser, input: ConsultaInput): Promise<PontuacaoSaida> {
   let r = await tentarPontuacao(browser, input)
   for (let i = 1; i < 3 && r.etapa.resultado === "erro" && /^(CAPTCHA_FALHOU|RESULTADO_FALHOU)$/.test(r.etapa.erro_codigo ?? ""); i++) {
+    log("warn", "nova_tentativa", { site: "pontuacao", tentativa: i + 1, motivo: r.etapa.erro_codigo })
     r = await tentarPontuacao(browser, input)
   }
   return r
@@ -70,10 +75,14 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
   let page: Page | undefined
   try {
     const solver = new (TwoCaptcha as any).Solver(apiKey)
+    log("info", "captcha_solicitado", { site: "pontuacao" })
+    let t = Date.now()
     const captcha = await solver.recaptcha(SITE_KEY, BASE_URL)
-    fase = "FORMULARIO"
+    log("info", "captcha_resolvido", { site: "pontuacao", ms: Date.now() - t })
+    fase = "FORMULARIO"; t = Date.now()
     page = await browser.newPage()
     await page.goto(BASE_URL, { waitUntil: "networkidle2", timeout: 30000 })
+    log("info", "site_aberto", { site: "pontuacao", pagina: BASE_PATH, ms: Date.now() - t })
     await page.type("#cpf", input.cpf)
     await page.type("#cnh", input.cnh)
     if (input.eh_pgu) await page.click("#pgu")
@@ -82,9 +91,12 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
       const el = document.getElementById("g-recaptcha-response") as HTMLTextAreaElement | null
       if (el) { el.innerHTML = token; el.value = token }
     }, captcha.data)
+    log("info", "formulario_enviado", { site: "pontuacao" })
+    t = Date.now()
     await page.click("input.btn-primary[value='Consultar']")
     fase = "RESULTADO"
     await page.waitForSelector("table", { timeout: 25000 })
+    log("info", "resposta_recebida", { site: "pontuacao", ms: Date.now() - t })
 
     const tabelas = (await page.evaluate(() => Array.from(document.querySelectorAll("table")).map((t) =>
       Array.from(t.querySelectorAll("tr")).map((r) => Array.from(r.querySelectorAll("td, th")).map((c) => c.textContent?.trim() || ""))))) as string[][][]
@@ -112,6 +124,7 @@ async function tentarPontuacao(browser: Browser, input: ConsultaInput): Promise<
     return { dados, etapa: { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: "PONTUACAO_NAO_CLASSIFICAVEL" } }
   } catch (e) {
     const codigo = classify(e)
+    log("warn", "passo_falhou", { site: "pontuacao", passo: fase, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo })
     const etapa: Etapa = { status: "concluida", resultado: "erro", encontrado: null, erro_codigo: codigo === "ERRO_INESPERADO" ? `${fase}_FALHOU` : codigo }
     return { etapa }
   } finally {

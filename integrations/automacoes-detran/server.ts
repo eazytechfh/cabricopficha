@@ -15,6 +15,18 @@ app.use(express.json({ limit: "16kb" }))
 // Sem dados sensiveis e sem autenticacao.
 app.get("/health", (_req, res) => res.json({ status: "ok", ...stats() }))
 
+// Log de acesso da API (sem corpo, sem CPF/CNH). GETs de acompanhamento com sucesso nao sao logados (repetem a cada poucos segundos).
+app.use("/v1", (req, res, next) => {
+  const t0 = Date.now()
+  res.on("finish", () => {
+    if (req.method === "GET" && res.statusCode < 400) return
+    log(res.statusCode >= 400 ? "warn" : "info", "requisicao", {
+      metodo: req.method, rota: req.originalUrl.split("?")[0].replace(/[0-9a-f-]{36}/i, ":job_id"), status: res.statusCode, ms: Date.now() - t0,
+    })
+  })
+  next()
+})
+
 app.use("/v1", (req, res, next) => {
   const m = /^Bearer (.+)$/.exec(req.header("authorization") || "")
   const ok = !!m && timingSafeEqual(createHash("sha256").update(m[1]).digest(), tokenHash)
